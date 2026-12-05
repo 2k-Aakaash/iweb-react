@@ -119,3 +119,18 @@
     right: 16px;
   }
 }
+
+/* Folder access (SoftwareUpdate.jsx). */
+.iu-folder-btns {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.iu-access.is-ok {
+  color: #30d158;
+}
+
+.iu-access.is-needed {
+  color: #ff9f0a;
+}

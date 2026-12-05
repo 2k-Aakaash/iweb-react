@@ -5,8 +5,9 @@ import {
   canWriteFolder,
   checkForUpdate,
   chooseExtensionFolder,
-  getSavedFolderName,
+  getFolderAccess,
   getUpdateMode,
+  requestFolderAccess,
 } from '../../libs/updater/updater';
 import '../../styles/update.css';
 
@@ -32,6 +33,8 @@ export default function SoftwareUpdate() {
   const [status, setStatus] = useState(null);
   const [checking, setChecking] = useState(false);
   const [folderName, setFolderName] = useState(null);
+  // Whether Chrome lets iWeb write to that folder now: 'granted' | 'prompt' | 'denied'.
+  const [access, setAccess] = useState(null);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const busyRef = useRef(false);
@@ -55,16 +58,39 @@ export default function SoftwareUpdate() {
     checkForUpdate()
       .then((result) => { if (!cancelled) setStatus(result); })
       .catch((err) => { if (!cancelled) setError(err?.message || 'Update check failed.'); });
-    getSavedFolderName()
-      .then((name) => { if (!cancelled) setFolderName(name); })
+    const readAccess = () => getFolderAccess()
+      .then((folder) => {
+        if (cancelled) return;
+        setFolderName(folder?.name || null);
+        setAccess(folder?.access || null);
+      })
       .catch(() => {});
-    return () => { cancelled = true; };
+    readAccess();
+    // Access can change in Chrome's site settings: read it again when iWeb comes back.
+    window.addEventListener('focus', readAccess);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', readAccess);
+    };
   }, [mode]);
+
+  // From a click: Chrome asks, and offers "Allow on every visit" so it needn't ask again.
+  const handleAllowAccess = async () => {
+    setError('');
+    try {
+      setAccess(await requestFolderAccess());
+    } catch (err) {
+      setError(err?.message || 'Write access to the extension folder wasn’t allowed.');
+      const folder = await getFolderAccess().catch(() => null);
+      setAccess(folder?.access || null);
+    }
+  };
 
   const handleChooseFolder = async () => {
     setError('');
     try {
       setFolderName(await chooseExtensionFolder());
+      setAccess('granted'); // choosing a folder in the picker grants access to it
     } catch (err) {
       if (err?.code !== 'CANCELLED') setError(err?.message || 'Couldn’t use that folder.');
     }
@@ -81,16 +107,22 @@ export default function SoftwareUpdate() {
       if (!folderName) {
         try {
           setFolderName(await chooseExtensionFolder());
+          setAccess('granted');
         } catch (err) {
           if (err?.code === 'CANCELLED') return;
           throw err;
         }
+      } else if (access !== 'granted') {
+        // Asked first, while this click still counts, so Chrome shows its prompt.
+        setProgress({ phase: 'permission' });
+        setAccess(await requestFolderAccess());
       }
       await applyUpdate(status.latest, { onProgress: setProgress });
     } catch (err) {
       setProgress(null);
       setError(err?.message || 'The update failed. Your current version is unchanged.');
       if (err?.code === 'NO_FOLDER' || err?.code === 'WRONG_FOLDER') setFolderName(null);
+      if (err?.code === 'PERMISSION') getFolderAccess().then((f) => setAccess(f?.access || null)).catch(() => {});
     } finally {
       busyRef.current = false;
     }
@@ -157,17 +189,35 @@ export default function SoftwareUpdate() {
         {error && <span className="iu-error">{error}</span>}
       </div>
 
-      {available && canWriteFolder() && (
+      {canWriteFolder() && (
         <div className="iu-folder">
           <span className="settings-value">
-            {folderName
-              ? <>Extension folder: <strong>{folderName}</strong></>
-              : 'Update Now will ask for the folder you loaded in chrome://extensions → Load unpacked (the one with manifest.json).'}
+            {folderName ? (
+              <>
+                Extension folder: <strong>{folderName}</strong>
+                {access === 'granted'
+                  ? <span className="iu-access is-ok"> · access allowed</span>
+                  : <span className="iu-access is-needed"> · access needed</span>}
+              </>
+            ) : 'Choose the folder you loaded in chrome://extensions → Load unpacked (the one with manifest.json).'}
           </span>
-          <button type="button" className="settings-btn" onClick={handleChooseFolder} disabled={installing}>
-            {folderName ? 'Change Folder' : 'Choose Folder'}
-          </button>
+          <span className="iu-folder-btns">
+            {folderName && access !== 'granted' && (
+              <button type="button" className="settings-btn settings-btn-primary" onClick={handleAllowAccess} disabled={installing}>
+                Allow Access
+              </button>
+            )}
+            <button type="button" className="settings-btn" onClick={handleChooseFolder} disabled={installing}>
+              {folderName ? 'Change Folder' : 'Choose Folder'}
+            </button>
+          </span>
         </div>
+      )}
+      {canWriteFolder() && folderName && access !== 'granted' && (
+        <p className="iu-hint">
+          Chrome forgets folder access when it restarts. When it asks, choose <strong>Allow on every visit</strong>, and
+          updates install with one click from then on.
+        </p>
       )}
 
       {available && !canWriteFolder() && (

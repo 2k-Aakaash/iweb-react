@@ -232,15 +232,69 @@ export async function chooseExtensionFolder() {
   }
   await assertExtensionFolder(dir);
   await metaPut(FOLDER_HANDLE_KEY, dir);
+  folderHandle = dir;
   return dir.name;
 }
 
+// Folder access. Chrome remembers the folder (its handle is kept in iWebDB) but forgets the
+// permission to write to it between sessions, unless "Allow on every visit" was chosen when it
+// asked. Asking needs a click (user activation): asked any other time, the prompt never shows,
+// and the update used to wait on it with no end ("Downloading…" forever). So access is asked
+// for in its own step (requestFolderAccess, from a click), and an update without it stops with
+// a clear message instead of waiting.
+
+let folderHandle; // the remembered handle, once read (undefined: not read yet)
+
+async function savedHandle() {
+  if (folderHandle === undefined) folderHandle = (await metaGet(FOLDER_HANDLE_KEY).catch(() => null)) || null;
+  return folderHandle;
+}
+
+/**
+ * The remembered folder and whether iWeb may write to it now:
+ * { name, access: 'granted' | 'prompt' | 'denied' } or null when no folder is remembered.
+ */
+export async function getFolderAccess() {
+  const dir = await savedHandle();
+  if (!dir) return null;
+  let access = 'prompt';
+  try {
+    access = await dir.queryPermission({ mode: 'readwrite' });
+  } catch {
+    // An old handle Chrome no longer accepts: ask again.
+  }
+  return { name: dir.name, access };
+}
+
+/**
+ * Asks Chrome for write access to the remembered folder. Must be called straight from a click.
+ * Chrome offers "Allow on every visit": chosen, it isn't asked again.
+ */
+export async function requestFolderAccess() {
+  const dir = await savedHandle();
+  if (!dir) throw new UpdateError('NO_FOLDER', 'Choose the extension folder first.');
+  let access;
+  try {
+    access = await dir.requestPermission({ mode: 'readwrite' });
+  } catch (err) {
+    // Not from a click (no user activation), or the folder is gone.
+    throw new UpdateError('PERMISSION', err?.name === 'SecurityError'
+      ? 'Click “Allow Access” to let iWeb write to the extension folder.'
+      : 'The extension folder can’t be opened. Choose it again with “Change Folder”.');
+  }
+  if (access !== 'granted') throw new UpdateError('PERMISSION', 'Write access to the extension folder wasn’t allowed.');
+  return access;
+}
+
 async function getWritableFolder() {
-  const dir = await metaGet(FOLDER_HANDLE_KEY);
+  const dir = await savedHandle();
   if (!dir) throw new UpdateError('NO_FOLDER', 'Choose the extension folder first.');
   const opts = { mode: 'readwrite' };
-  if ((await dir.queryPermission(opts)) !== 'granted' && (await dir.requestPermission(opts)) !== 'granted') {
-    throw new UpdateError('PERMISSION', 'Write access to the extension folder was not granted.');
+  if ((await dir.queryPermission(opts)) !== 'granted') {
+    // Only ask if the click is still fresh: otherwise Chrome wouldn't show the prompt.
+    const fresh = typeof navigator === 'undefined' || !navigator.userActivation || navigator.userActivation.isActive;
+    if (!fresh) throw new UpdateError('PERMISSION', 'Click “Allow Access” to let iWeb write to the extension folder, then Update Now.');
+    await requestFolderAccess();
   }
   await assertExtensionFolder(dir);
   return dir;
@@ -254,16 +308,26 @@ async function sha256Hex(buffer) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
+
 async function download(url, { signal, asText = false } = {}) {
-  let res;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), DOWNLOAD_TIMEOUT_MS);
+  const onAbort = () => timeout.abort();
+  signal?.addEventListener('abort', onAbort);
   try {
-    res = await fetch(url, { cache: 'no-store', signal });
+    const res = await fetch(url, { cache: 'no-store', signal: timeout.signal });
+    if (!res.ok) throw new UpdateError('HTTP', `Download failed (HTTP ${res.status}).`);
+    return await (asText ? res.text() : res.arrayBuffer());
   } catch (err) {
-    if (err?.name === 'AbortError') throw err;
+    if (err instanceof UpdateError) throw err;
+    if (signal?.aborted) throw err;
+    if (timeout.signal.aborted) throw new UpdateError('TIMEOUT', 'The download took too long. Check your connection and try again.');
     throw new UpdateError('NETWORK', 'Download failed. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
-  if (!res.ok) throw new UpdateError('HTTP', `Download failed (HTTP ${res.status}).`);
-  return asText ? res.text() : res.arrayBuffer();
 }
 
 // Only plain relative paths inside the folder; rejects "..", absolute and odd segments.
