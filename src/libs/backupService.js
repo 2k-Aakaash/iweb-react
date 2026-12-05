@@ -7,6 +7,12 @@ import { allPrefs } from './prefs/storedPref';
 import './clock/clockStyle';
 import './controlcenter/ccPrefs';
 import './creator/creatorPrefs';
+import './calendar/calendarPrefs';
+import './appearance/appearance';
+import './appearance/accent';
+import './dock/dockPrefs';
+import './theme/engine';
+import './theme/sounds';
 import { announceReload } from './notes/notesStore';
 
 // Generic Promise-based IndexedDB helpers for notes DB

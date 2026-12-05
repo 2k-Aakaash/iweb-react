@@ -313,8 +313,14 @@
   font-weight: 600;
 }
 
-/* Calendar: today on the left, the month on the right. */
+/* Calendar (CalendarWidget.jsx): today on the left, the month on the right; hovering
+   expands it to list the holidays. */
 .nc-calendar {
+  display: flex;
+  flex-direction: column;
+}
+
+.nc-cal-top {
   display: flex;
   gap: 14px;
   align-items: flex-start;
@@ -324,6 +330,7 @@
   display: flex;
   flex-direction: column;
   width: 92px;
+  flex-shrink: 0;
 }
 
 .nc-cal-weekday {
@@ -344,9 +351,68 @@
   color: rgba(255, 255, 255, 0.65);
 }
 
+.nc-cal-gregorian {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.nc-cal-month-view {
+  flex: 1;
+  min-width: 0;
+}
+
+.nc-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.nc-cal-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.nc-cal-title.is-away {
+  color: #ff453a;
+  cursor: pointer;
+}
+
+.nc-cal-arrow {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nc-cal-arrow:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .nc-cal-grid {
   display: grid;
-  flex: 1;
   grid-template-columns: repeat(7, 1fr);
   gap: 2px 0;
   font-size: 10.5px;
@@ -359,18 +425,152 @@
 }
 
 .nc-cal-cell {
-  display: grid;
-  place-items: center;
-  height: 18px;
-  border-radius: 50%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  width: 22px;
+  min-height: 20px;
+  border-radius: 7px;
+  outline: none;
 }
 
-.nc-cal-cell.is-today {
-  justify-self: center;
+.nc-cal-cell.is-pointed:not(.is-empty) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.nc-cal-cell:focus-visible {
+  box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.6);
+}
+
+.nc-cal-num {
+  display: grid;
+  place-items: center;
   width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  line-height: 1;
+}
+
+.nc-cal-cell.is-today .nc-cal-num {
   background: #ff453a;
   color: #fff;
   font-weight: 600;
+}
+
+.nc-cal-cell.has-public:not(.is-today) .nc-cal-num {
+  color: #ff6961;
+}
+
+.nc-cal-alt {
+  margin-top: -1px;
+  font-size: 7.5px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.nc-cal-dot {
+  position: absolute;
+  bottom: -1px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.nc-cal-cell.has-public .nc-cal-dot {
+  background: #ff453a;
+}
+
+/* With an alternate calendar's date under the day, the dot moves to the corner. */
+.nc-cal-cell:has(.nc-cal-alt) .nc-cal-dot {
+  top: 1px;
+  right: 0;
+  bottom: auto;
+}
+
+/* The holidays: revealed while the widget is hovered or a day has focus. */
+.nc-cal-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.32s var(--iw-ease);
+}
+
+.nc-calendar:hover .nc-cal-more,
+.nc-calendar:focus-within .nc-cal-more {
+  grid-template-rows: 1fr;
+}
+
+.nc-cal-more-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.nc-cal-more-title {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.nc-cal-holidays {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 168px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.nc-cal-holiday {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.nc-cal-holiday-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.nc-cal-holiday.is-public .nc-cal-holiday-dot {
+  background: #ff453a;
+}
+
+.nc-cal-holiday-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nc-cal-holiday-date {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.nc-cal-none {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nc-cal-more {
+    transition: none;
+  }
 }
 
 /* Today's tasks from Notes. */

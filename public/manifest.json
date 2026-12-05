@@ -22,7 +22,10 @@
     "https://objects.githubusercontent.com/*",
     "https://release-assets.githubusercontent.com/*",
     "https://open.er-api.com/*",
-    "https://api.frankfurter.dev/*"
+    "https://api.frankfurter.dev/*",
+    "https://calendar.google.com/*",
+    "https://date.nager.at/*",
+    "https://api.bigdatacloud.net/*"
   ],
   "background": {
     "service_worker": "service-worker.js"

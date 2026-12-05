@@ -20,6 +20,7 @@ import { tasksForView } from '../../libs/notes/views';
 import { dayKey } from '../../libs/notes/tasks';
 import { formatRemaining, isRunning, remainingAt, useTicker, useTimer } from '../../libs/controlcenter/timer';
 import { openNotes } from '../../libs/notes/notesEvents';
+import CalendarWidget from './CalendarWidget';
 import '../../styles/notification-center.css';
 
 // Notification Center, as in macOS 26: the menu bar clock opens it at the right of the screen,
@@ -70,31 +71,6 @@ function NotificationCard({ n, now, onOpen, onClose, banner = false }) {
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
       </button>
     </div>
-  );
-}
-
-function CalendarWidget({ now }) {
-  const d = new Date(now);
-  const first = new Date(d.getFullYear(), d.getMonth(), 1);
-  const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  const lead = first.getDay();
-  const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
-  const weekdays = [...Array(7)].map((_, i) => new Date(2024, 0, 7 + i).toLocaleDateString(undefined, { weekday: 'narrow' }));
-  return (
-    <section className="nc-widget nc-calendar glass-host" aria-label="Calendar">
-      <GlassSurface preset="tile" />
-      <div className="nc-cal-today">
-        <span className="nc-cal-weekday">{d.toLocaleDateString(undefined, { weekday: 'long' })}</span>
-        <span className="nc-cal-day">{d.getDate()}</span>
-        <span className="nc-cal-month">{d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</span>
-      </div>
-      <div className="nc-cal-grid" role="grid" aria-label={d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}>
-        {weekdays.map((w, i) => <span key={`w${i}`} className="nc-cal-wd">{w}</span>)}
-        {cells.map((day, i) => (
-          <span key={i} className={`nc-cal-cell${day === d.getDate() ? ' is-today' : ''}`}>{day || ''}</span>
-        ))}
-      </div>
-    </section>
   );
 }
 

@@ -12,6 +12,7 @@ import { CLOCK_STYLES, setClockStyle, useClockStyle } from '../libs/clock/clockS
 import { usePref } from '../libs/prefs/storedPref';
 import { APPEARANCES, appearancePref, useAppearanceLock } from '../libs/appearance/appearance';
 import ThemePicker from './settings/ThemePicker';
+import CalendarSettings from './settings/CalendarSettings';
 import { ACCENTS, accentPref } from '../libs/appearance/accent';
 import {
   DOCK_SIZE_MAX,
@@ -624,6 +625,8 @@ export default function SettingsModal({
                   );
                 })()}
                 </div>
+
+                <CalendarSettings />
               </div>
             )}
 
