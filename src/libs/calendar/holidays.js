@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { usePref } from '../prefs/storedPref.js';
 import { holidayRegionPref, observancesPref, religionsPref } from './calendarPrefs.js';
 
-const CACHE_PREFIX = 'iweb:holidays:';
+const CACHE_PREFIX = 'iweb:holidays2:'; // 2: drops lists cached empty before India's bundled holidays
 const CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 const RETRY_MS = 6 * 60 * 60 * 1000; // after a failed fetch
 
@@ -39,8 +39,31 @@ export const REGIONS = [
 
 const RELIGION_FEEDS = { islamic: 'islamic', jewish: 'jewish', christian: 'christian', hindu: 'hinduism' };
 
-/** The browser's region ('IN' for en-IN), or null. */
+// Holidays bundled with iWeb, for countries no open source covers: loaded only when needed.
+const BUNDLED = {
+  IN: () => import('./india-holidays.json').then((m) => Object.entries(m.default)
+    .flatMap(([key, days]) => days.map(([name, pub]) => ({ key, name, kind: pub ? 'public' : 'observance' })))),
+};
+
+// Time zones that name a country better than the browser's language does (English (US) Chrome
+// in India still means India).
+const ZONE_REGIONS = {
+  'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Asia/Karachi': 'PK', 'Asia/Dhaka': 'BD', 'Asia/Colombo': 'LK',
+  'Asia/Kathmandu': 'NP', 'Asia/Singapore': 'SG', 'Asia/Dubai': 'AE', 'Asia/Riyadh': 'SA', 'Asia/Tokyo': 'JP',
+  'Asia/Seoul': 'KR', 'Asia/Shanghai': 'CN', 'Asia/Hong_Kong': 'HK', 'Asia/Manila': 'PH', 'Asia/Jakarta': 'ID',
+  'Asia/Kuala_Lumpur': 'MY', 'Asia/Bangkok': 'TH', 'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Europe/Paris': 'FR',
+  'Europe/Berlin': 'DE', 'Europe/Madrid': 'ES', 'Europe/Rome': 'IT', 'Europe/Amsterdam': 'NL', 'Africa/Lagos': 'NG',
+  'Africa/Nairobi': 'KE', 'Africa/Johannesburg': 'ZA', 'Australia/Sydney': 'AU', 'Pacific/Auckland': 'NZ',
+};
+
+/** The browser's region: from its time zone when that names one, else its language ('IN' for en-IN); or null. */
 export function browserRegion() {
+  try {
+    const zone = ZONE_REGIONS[Intl.DateTimeFormat().resolvedOptions().timeZone];
+    if (zone) return zone;
+  } catch {
+    // No time zone: the language decides.
+  }
   try {
     const region = new Intl.Locale(navigator.language).maximize().region;
     return region && /^[A-Z]{2}$/.test(region) ? region : null;
@@ -119,6 +142,8 @@ async function loadSource(source, signal) {
       const year = new Date().getFullYear();
       const years = await Promise.all([year - 1, year, year + 1].map((y) => getText(`https://date.nager.at/api/v3/PublicHolidays/${y}/${source.code}`, signal).then(JSON.parse).catch(() => [])));
       list = years.flatMap(fromNager);
+      // Nager.Date has no data for some countries (India): the list bundled with iWeb.
+      if (!list.length && BUNDLED[source.code]) list = await BUNDLED[source.code]();
       if (!list.length) throw err;
     }
     writeCache(source.id, { fetchedAt: Date.now(), list });
