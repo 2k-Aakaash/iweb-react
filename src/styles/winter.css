@@ -1,0 +1,93 @@
+/* Winter Wonderland (components/winter, libs/winter). Loaded with the scene, only when it's on.
+   Its controls are in Control Center (cc-winter.css); on the desktop there is only the row of
+   accessories above a finished snowman, which stays as it is over the wallpaper. */
+
+/* The engine's canvases: fixed over the page, never taking the pointer. */
+.winter-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+}
+
+.winter-live {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The accessories row above a finished snowman. */
+.winter-hover {
+  position: fixed;
+  z-index: 160;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.92);
+  transform: translateX(-50%);
+  animation: winter-pop 0.25s var(--iw-ease-spring-soft, ease) both;
+}
+
+.winter-hover-btn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  cursor: default;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.winter-hover-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.winter-hover-btn.is-on {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+@keyframes winter-pop {
+  from { opacity: 0; translate: 0 8px; scale: 0.97; }
+}
+
+.winter-hover-btn:focus-visible {
+  outline: 2px solid rgba(120, 180, 255, 0.95);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-hover {
+    animation: none;
+  }
+}
+
+/* Settings → Winter Wonderland */
+.winter-settings-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.winter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

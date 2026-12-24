@@ -1,0 +1,34 @@
+/* Settings → Winter Wonderland (components/settings/WinterPane.jsx). */
+
+.winter-pane .settings-group-card-title {
+  margin-top: 18px;
+}
+
+.winter-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.winter-slider > :not(.winter-slider-end) {
+  flex: 1;
+}
+
+.winter-slider-end {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+}
+
+.winter-settings-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.winter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

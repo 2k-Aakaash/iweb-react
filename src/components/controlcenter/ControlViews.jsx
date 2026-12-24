@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useState } from 'react';
-import GlassSurface from '../glass/GlassSurface';
+import { Suspense, lazy, useEffect, useReducer, useState } from 'react';
+import ViewShell from './ViewShell';
 import { connectionSummary, speedLabel, useConnection } from '../../libs/controlcenter/connection';
 import { actionForKey, calculate, clearLabel, initialCalc } from '../../libs/controlcenter/calculator';
 import {
@@ -7,26 +7,13 @@ import {
   startTimer, useTicker, useTimer,
 } from '../../libs/controlcenter/timer';
 import { setOutputDevice, setPlayerVolume, toggleMute, usePlayer } from '../../libs/music/playerStore';
-import { AudioOutputIcon, CheckIcon, ChevronLeftIcon, SpeakerIcon, SpeakerMutedIcon, WifiIcon } from './ccIcons';
+import { AudioOutputIcon, CheckIcon, SpeakerIcon, SpeakerMutedIcon, WifiIcon } from './ccIcons';
 
 // The views Control Center opens in place of its grid, as macOS opens a module: network
-// details, the sound output, a calculator and the timer. Each has a back button; Escape goes
-// back too (ControlCenter.jsx).
+// details, the sound output, a calculator, the timer and Winter Wonderland (fetched when it's
+// first opened). Each has a back button; Escape goes back too (ControlCenter.jsx).
 
-function ViewShell({ title, onBack, children, className = '' }) {
-  return (
-    <section className={`cc-view glass-host ${className}`} aria-label={title}>
-      <GlassSurface preset="tile" />
-      <header className="cc-view-head">
-        <button type="button" className="cc-view-back" onClick={onBack} aria-label="Back to Control Center">
-          <ChevronLeftIcon size={13} />
-        </button>
-        <h2>{title}</h2>
-      </header>
-      {children}
-    </section>
-  );
-}
+const WinterView = lazy(() => import('../winter/WinterControlView'));
 
 // ---- Wi-Fi --------------------------------------------------------------------------------
 
@@ -280,12 +267,18 @@ function TimerView({ onBack }) {
   );
 }
 
-export default function ControlView({ view, onBack }) {
+export default function ControlView({ view, onBack, onClose }) {
   switch (view) {
     case 'connection': return <ConnectionView onBack={onBack} />;
     case 'sound': return <SoundView onBack={onBack} />;
     case 'calculator': return <CalculatorView onBack={onBack} />;
     case 'timer': return <TimerView onBack={onBack} />;
+    case 'winter':
+      return (
+        <Suspense fallback={<ViewShell title="Winter Wonderland" onBack={onBack} />}>
+          <WinterView onBack={onBack} onClose={onClose} />
+        </Suspense>
+      );
     default: return null;
   }
 }

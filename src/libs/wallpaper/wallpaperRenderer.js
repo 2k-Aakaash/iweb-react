@@ -115,6 +115,20 @@ function paintBody(url) {
   }
   activeUrl = url || null;
   markBootReady('wallpaper'); // the first paint lifts the start-up veil (with the app)
+  for (const fn of [...urlListeners]) fn(activeUrl);
+}
+
+// Told the painted wallpaper's URL whenever it changes (Winter Wonderland reads the ground's
+// shape from it).
+const urlListeners = new Set();
+
+/** The URL of the wallpaper on the page now (null: none). */
+export const currentWallpaperUrl = () => activeUrl;
+
+/** Calls `fn(url)` whenever the painted wallpaper changes; returns an unsubscribe. */
+export function onWallpaperChange(fn) {
+  urlListeners.add(fn);
+  return () => urlListeners.delete(fn);
 }
 
 // Paints `nextUrl` on the body and fades the previous image out on top of it.

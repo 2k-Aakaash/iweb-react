@@ -29,6 +29,7 @@ import AboutPane from './settings/AboutPane';
 import ProfileCard from './settings/ProfileCard';
 import DataControlsPane from './settings/DataControlsPane';
 import WidgetsPane from './settings/WidgetsPane';
+import WinterPane from './settings/WinterPane';
 import BookmarksPane from './settings/BookmarksPane';
 import { deleteCustomFonts, listCustomFonts } from '../libs/fonts/customFonts';
 
@@ -363,6 +364,7 @@ export default function SettingsModal({
     { id: 'appearance', name: 'Appearance', group: 1 },
     { id: 'wallpaper', name: 'Wallpaper', group: 1 },
     { id: 'widgets', name: 'Widgets', group: 1 },
+    { id: 'winter', name: 'Winter Wonderland', group: 1 },
     { id: 'music', name: 'Music', group: 2 },
     { id: 'bookmarks', name: 'Bookmarks', group: 2 },
     { id: 'data_controls', name: 'Data Controls', group: 3 },
@@ -874,6 +876,8 @@ export default function SettingsModal({
 
             {/* 6. DATA CONTROLS TAB */}
             {activeTab === 'widgets' && <WidgetsPane onClose={onClose} />}
+
+            {activeTab === 'winter' && <WinterPane />}
 
             {activeTab === 'data_controls' && <DataControlsPane onImportFile={handleImportFileChange} />}
 

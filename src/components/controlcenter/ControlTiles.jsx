@@ -7,6 +7,8 @@ import { connectionSummary, useConnection } from '../../libs/controlcenter/conne
 import { formatRemaining, isActive, isRunning, remainingAt, useTicker, useTimer } from '../../libs/controlcenter/timer';
 import { nextTrack, openMusic, playPause, previousTrack, setPlayerVolume, toggleMute, usePlayer } from '../../libs/music/playerStore';
 import { useFullscreen } from '../menubar/status';
+import { INTENSITIES, setWinter, winterPref } from '../../libs/winter/prefs';
+import { SnowflakeIcon } from '../winter/winterIcons';
 import {
   AudioOutputIcon, BackwardIcon, CalculatorIcon, ChevronRightIcon, EditWidgetsIcon, ForwardIcon, FullscreenIcon,
   GlassClockIcon, MoonIcon, MusicNoteIcon, NightShiftIcon, PauseIcon, PlayIcon, ScreenshotIcon, ShowDesktopIcon,
@@ -218,6 +220,23 @@ function GlassClockTile() {
   );
 }
 
+function WinterTile({ ctx }) {
+  const w = usePref(winterPref);
+  const detail = !w.enabled ? 'Off' : w.paused ? 'Paused' : INTENSITIES.find((o) => o.id === w.intensity)?.label;
+  return (
+    <PillTile
+      label="Snow"
+      detail={detail}
+      on={w.enabled}
+      icon={<SnowflakeIcon size={17} />}
+      iconLabel={w.enabled ? 'Turn off Winter Wonderland' : 'Turn on Winter Wonderland'}
+      onIconClick={() => setWinter({ enabled: !w.enabled })}
+      onClick={() => ctx.openView('winter')}
+      chevron
+    />
+  );
+}
+
 function FullscreenTile() {
   const fullscreen = useFullscreen();
   const toggle = () => {
@@ -247,6 +266,7 @@ export default function ControlTile({ id, ctx }) {
     case 'timer': return <TimerTile ctx={ctx} />;
     case 'screenshot': return <RoundTile label="Screenshot" onClick={() => ctx.run(ctx.screenshot)}><ScreenshotIcon size={22} /></RoundTile>;
     case 'fullscreen': return <FullscreenTile />;
+    case 'winter': return <WinterTile ctx={ctx} />;
     default: return null;
   }
 }

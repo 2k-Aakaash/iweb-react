@@ -21,6 +21,8 @@ const FORCE_DARK = ':where(:not([data-force-dark], [data-force-dark] *))';
 // Which files are themed, and optionally which of their rules (by selector).
 const SCOPES = [
   { file: /styles[\\/](mac-window|update|settings-[a-z]+|wallpaper-settings|notes-(workspace|sidebar|markdown|tasks)|markets|mac-controls|notification-center|mac-alert|atmosphere|frontier|theme-store)\.css$/ },
+  // Winter Wonderland's Control Center module (its row over the wallpaper stays as it is).
+  { file: /styles[\\/]cc-winter\.css$/ },
   // The Dock's Add App dialog, not the Dock.
   { file: /Dock\.module\.css$/, include: /dialog/i },
   // The News app, not the News widget on the desktop.

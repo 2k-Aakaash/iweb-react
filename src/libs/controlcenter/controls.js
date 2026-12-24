@@ -23,9 +23,11 @@ export const CONTROLS = Object.freeze({
   timer: { label: 'Timer', size: 'small' },
   screenshot: { label: 'Screenshot', size: 'small' },
   fullscreen: { label: 'Full Screen', size: 'small' },
+  winter: { label: 'Snow', size: 'medium' },
 });
 
-/** Today's arrangement, as in the macOS 26 Control Center (Full Screen can be added). */
+/** Today's arrangement, as in the macOS 26 Control Center (Full Screen and Snow can be added;
+ *  turning Winter Wonderland on adds Snow). */
 export const DEFAULT_CONTROLS = Object.freeze([
   'connection', 'nowPlaying', 'widgets', 'glassClock', 'focus', 'showDesktop', 'editWidgets',
   'display', 'sound', 'nightShift', 'calculator', 'timer', 'screenshot',

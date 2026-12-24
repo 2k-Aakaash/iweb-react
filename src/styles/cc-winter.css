@@ -1,0 +1,109 @@
+/* Control Center → Winter Wonderland (components/winter/WinterControlView.jsx): the module that
+   opens in place of the grid. Built from Control Center's own parts (cc-chip, cc-text-btn,
+   cc-slider); the Light appearance is generated (scripts/postcss-light-appearance.mjs). */
+
+.cc-winter-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cc-winter-hero div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cc-winter-hero strong {
+  font-family: var(--iw-font-bold);
+  font-size: 15px;
+  font-weight: normal;
+}
+
+.cc-winter-hero span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+/* On is white with a blue glyph, like every switched-on Control Center tile. */
+.cc-winter-toggle {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+
+.cc-winter-toggle.is-on {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: var(--cc-blue);
+  text-shadow: none;
+}
+
+.cc-winter-toggle:active { transform: scale(0.92); }
+
+/* How hard it snows: a segmented control. */
+.cc-winter-seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  margin-top: 14px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cc-winter-seg button {
+  height: 28px;
+  border-radius: 999px !important;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78) !important;
+  transition: background 0.2s ease, color 0.2s ease !important;
+}
+
+.cc-winter-seg button:hover { color: #fff !important; }
+
+.cc-winter-seg button.is-on {
+  background: rgba(255, 255, 255, 0.26) !important;
+  color: #fff !important;
+}
+
+.cc-winter-wind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cc-winter-wind-label {
+  flex-shrink: 0;
+  width: 36px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.cc-view > .cc-winter-pause { margin-top: 14px !important; }
+
+.cc-view > .cc-winter-tip {
+  margin-top: 14px;
+}
+
+.cc-view > .cc-winter-settings {
+  display: block;
+  width: 100%;
+  margin-top: 16px !important;
+  padding: 6px 4px !important;
+  background: none !important;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.cc-view > .cc-winter-settings:hover { color: #fff; }
+
+.cc-winter :focus-visible {
+  outline: 2px solid var(--cc-blue);
+  outline-offset: 2px;
+}

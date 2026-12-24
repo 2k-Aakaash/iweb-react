@@ -215,10 +215,19 @@ function bootDone(id) {
 }
 
 // Follows the wallpaper the body paints (`--page-bg-url` on <html>).
+// Only a real change reaches React: a setState that changes nothing still waits in the
+// component's update queue until it next renders, and the Dock or a widget may not render for
+// hours, so no-op updates would pile up (every style change on <html>, every surface).
 function useWallpaperUrl() {
   const [url, setUrl] = useState(() => (typeof window === 'undefined' ? null : wallpaperUrl()));
+  const current = useRef(url);
   useEffect(() => {
-    const observer = new MutationObserver(() => setUrl(wallpaperUrl()));
+    const observer = new MutationObserver(() => {
+      const next = wallpaperUrl();
+      if (next === current.current) return;
+      current.current = next;
+      setUrl(next);
+    });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     return () => observer.disconnect();
   }, []);
@@ -301,18 +310,21 @@ export default function GlassSurface({ preset = 'panel', optics, radius, appeara
 
   // Measured when it mounts, then on every change of size or place (see "Following surfaces").
   // The glass repaints straight from the measurement; React only hears about it when the
-  // surface first gets (or loses) a size.
+  // surface first gets (or loses) a size. That's decided here, not in a setBox updater: while
+  // something moves every surface is measured each frame, and an update that changes nothing
+  // still waits in React's queue until the component renders again (see useWallpaperUrl).
+  const boxSet = useRef(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     return track(el, (next) => {
       lastBox.current = next;
       paintRef.current?.(next);
-      setBox((prev) => {
-        if (same(prev, next)) return prev;
-        if (prev && (prev.width > 0) === (next.width > 0) && (prev.height > 0) === (next.height > 0)) return prev;
-        return next;
-      });
+      const prev = boxSet.current;
+      if (same(prev, next)) return;
+      if (prev && (prev.width > 0) === (next.width > 0) && (prev.height > 0) === (next.height > 0)) return;
+      boxSet.current = next;
+      setBox(next);
     });
   }, []);
   // A new look, wallpaper or corner: draw again.

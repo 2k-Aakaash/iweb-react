@@ -26,7 +26,7 @@ describe('controls', () => {
   });
 
   it('offers the controls that are not shown', () => {
-    expect(hiddenControls(DEFAULT_CONTROLS)).toEqual(['fullscreen']);
+    expect(hiddenControls(DEFAULT_CONTROLS)).toEqual(['fullscreen', 'winter']);
     expect(hiddenControls([])).toHaveLength(Object.keys(CONTROLS).length);
   });
 
