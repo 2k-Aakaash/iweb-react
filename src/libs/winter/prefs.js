@@ -1,6 +1,7 @@
-// Winter Wonderland's settings and its saved world. This file (and status.js) is all of Winter
-// Wonderland that loads with iWeb: the engine (engine.js and the rest of libs/winter) is
-// fetched only when Winter Wonderland is turned on (components/winter/WinterHost.jsx).
+// The snow's settings and its saved world. This file (and status.js) is all of the snow that
+// loads with iWeb: the engine (engine.js and the rest of libs/winter) is fetched only when an
+// experience that's on asks for snow (the Seasonal Engine's snow effect,
+// components/winter/snowEffect.js).
 //
 // Both are stored prefs (libs/prefs/storedPref.js): kept in iWebDB with a localStorage copy for
 // the first frame, and included in backups.
@@ -40,11 +41,11 @@ export const WINTER_DEFAULTS = Object.freeze({
   rolling: true, // roll snowballs on the ground
   snowman: true, // stack snowballs into a snowman, decorate it
   throwing: true, // drag on the sky to throw snowballs
-  quality: 'auto',
+  quality: 'auto', // 3.5's; since 3.6 the Seasonal Engine's quality (carried over once, then unused)
   terrain: 'auto', // where snowballs roll: the wallpaper's ground, or the bottom of the screen
   sceneSnow: true, // snow settles on everything in the wallpaper (tops of hills, trees, figures)
   widgetSnow: true, // snow gathers on top of the Dock and widgets (and falls when touched)
-  island: true, // a seasonal indicator in the Dynamic Island
+  island: true, // 3.5's; since 3.6 the Seasonal Engine's island setting (carried over once, then unused)
 });
 
 const pick = (v, list, fallback) => (list.some((x) => x.id === v) ? v : fallback);
@@ -157,8 +158,8 @@ export async function loadWorld() {
   return stored;
 }
 
-// Changes made outside the engine (Settings → Winter Wonderland's buttons, with the engine
-// running or not). The engine listens and applies them to the live scene.
+// Changes made outside the engine (Settings → Seasons → Your Snow Scene's buttons, with the
+// engine running or not). The engine listens and applies them to the live scene.
 export const WINTER_COMMAND = 'winter:command';
 
 function command(name, apply) {

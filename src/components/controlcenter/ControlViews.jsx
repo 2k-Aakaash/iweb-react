@@ -13,7 +13,7 @@ import { AudioOutputIcon, CheckIcon, SpeakerIcon, SpeakerMutedIcon, WifiIcon } f
 // details, the sound output, a calculator, the timer and Winter Wonderland (fetched when it's
 // first opened). Each has a back button; Escape goes back too (ControlCenter.jsx).
 
-const WinterView = lazy(() => import('../winter/WinterControlView'));
+const SeasonalView = lazy(() => import('../seasonal/SeasonalControlView'));
 
 // ---- Wi-Fi --------------------------------------------------------------------------------
 
@@ -275,8 +275,8 @@ export default function ControlView({ view, onBack, onClose }) {
     case 'timer': return <TimerView onBack={onBack} />;
     case 'winter':
       return (
-        <Suspense fallback={<ViewShell title="Winter Wonderland" onBack={onBack} />}>
-          <WinterView onBack={onBack} onClose={onClose} />
+        <Suspense fallback={<ViewShell title="Seasons" onBack={onBack} />}>
+          <SeasonalView onBack={onBack} onClose={onClose} />
         </Suspense>
       );
     default: return null;

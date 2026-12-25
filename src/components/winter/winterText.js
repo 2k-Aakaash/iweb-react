@@ -1,5 +1,4 @@
-// Words shared by Winter Wonderland's controls (Control Center's module, the row of
-// accessories above the snowman).
+// Words for the snow's own controls (the row of accessories above the snowman).
 
 export const DRESS = [
   { key: 'eyes', label: 'Coal eyes' },
@@ -7,7 +6,7 @@ export const DRESS = [
   { key: 'mouth', label: 'Pebble mouth' },
   { key: 'arms', label: 'Stick arms' },
   { key: 'scarf', label: 'Scarf' },
-  { key: 'hat', label: 'Winter hat' },
+  { key: 'hat', label: 'Hat' },
 ];
 
 export const STAGE_TEXT = {
@@ -17,5 +16,3 @@ export const STAGE_TEXT = {
   middle: 'A little snowman. Put a smaller ball on top to make him taller.',
   complete: 'Your snowman is finished, with coal eyes and a carrot nose.',
 };
-
-export const openWinterSettings = () => window.dispatchEvent(new CustomEvent('settings:open', { detail: { tab: 'winter' } }));

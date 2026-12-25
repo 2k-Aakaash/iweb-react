@@ -1,6 +1,7 @@
-/* Control Center → Winter Wonderland (components/winter/WinterControlView.jsx): the module that
-   opens in place of the grid. Built from Control Center's own parts (cc-chip, cc-text-btn,
-   cc-slider); the Light appearance is generated (scripts/postcss-light-appearance.mjs). */
+/* Control Center → Seasons (components/seasonal/SeasonalControlView.jsx): the module that opens
+   in place of the grid, with each effect's own controls below (the snow's:
+   components/winter/SnowControls.jsx). Built from Control Center's own parts (cc-chip,
+   cc-text-btn, cc-slider); the Light appearance is generated (scripts/postcss-light-appearance.mjs). */
 
 .cc-winter-hero {
   display: flex;
@@ -45,12 +46,19 @@
 
 .cc-winter-toggle:active { transform: scale(0.92); }
 
+/* An effect's controls start under its name. */
+.cc-view > .cc-winter-section {
+  margin-top: 16px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
 /* How hard it snows: a segmented control. */
 .cc-winter-seg {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2px;
-  margin-top: 14px;
+  margin-top: 8px;
   padding: 2px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);

@@ -7,8 +7,10 @@ import { connectionSummary, useConnection } from '../../libs/controlcenter/conne
 import { formatRemaining, isActive, isRunning, remainingAt, useTicker, useTimer } from '../../libs/controlcenter/timer';
 import { nextTrack, openMusic, playPause, previousTrack, setPlayerVolume, toggleMute, usePlayer } from '../../libs/music/playerStore';
 import { useFullscreen } from '../menubar/status';
-import { INTENSITIES, setWinter, winterPref } from '../../libs/winter/prefs';
-import { SnowflakeIcon } from '../winter/winterIcons';
+import { turnOnExperiences, turnSeasonalOff, turnSeasonalOn, useSeasonal } from '../../libs/seasonal';
+import { useHomeParts } from '../seasonal/homeParts';
+import { listNames } from '../seasonal/island';
+import { SeasonalIcon } from '../seasonal/seasonalIcons';
 import {
   AudioOutputIcon, BackwardIcon, CalculatorIcon, ChevronRightIcon, EditWidgetsIcon, ForwardIcon, FullscreenIcon,
   GlassClockIcon, MoonIcon, MusicNoteIcon, NightShiftIcon, PauseIcon, PlayIcon, ScreenshotIcon, ShowDesktopIcon,
@@ -220,17 +222,29 @@ function GlassClockTile() {
   );
 }
 
-function WinterTile({ ctx }) {
-  const w = usePref(winterPref);
-  const detail = !w.enabled ? 'Off' : w.paused ? 'Paused' : INTENSITIES.find((o) => o.id === w.intensity)?.label;
+// Seasons: on while a seasonal experience is (Christmas, Winter Wonderland), with its name, or
+// what an effect it uses has to say ('Paused'). Its switch turns off what's on now (this year's
+// Christmas, Winter Wonderland), or turns seasonal experiences back on (today's Christmas if
+// it's that time, otherwise Winter Wonderland). The rest is in its module (SeasonalControlView).
+function SeasonalTile({ ctx }) {
+  const state = useSeasonal();
+  const parts = useHomeParts(state);
+  const top = state?.occasion || state?.base || null;
+  const on = Boolean(top);
+  const coming = on ? [] : turnOnExperiences();
+  const shown = [state?.occasion, state?.base].filter(Boolean);
+  const icon = (shown.find((e) => e.island)?.island || coming[0]?.island)?.icon ?? null;
+  const detail = !on ? 'Off' : parts.find((p) => p.tile)?.tile || top.name;
+  const offLabel = state?.preview ? 'End the preview' : `Turn off ${listNames(shown.map((e) => e.name))}`;
+  const onLabel = coming.length ? `Turn on ${listNames(coming.map((e) => e.name))}` : 'Turn on seasonal experiences';
   return (
     <PillTile
-      label="Snow"
+      label={CONTROLS.winter.label}
       detail={detail}
-      on={w.enabled}
-      icon={<SnowflakeIcon size={17} />}
-      iconLabel={w.enabled ? 'Turn off Winter Wonderland' : 'Turn on Winter Wonderland'}
-      onIconClick={() => setWinter({ enabled: !w.enabled })}
+      on={on}
+      icon={<SeasonalIcon name={icon} title={top?.name || coming[0]?.name || CONTROLS.winter.label} size={17} />}
+      iconLabel={on ? offLabel : onLabel}
+      onIconClick={() => (on ? turnSeasonalOff() : turnSeasonalOn())}
       onClick={() => ctx.openView('winter')}
       chevron
     />
@@ -266,7 +280,7 @@ export default function ControlTile({ id, ctx }) {
     case 'timer': return <TimerTile ctx={ctx} />;
     case 'screenshot': return <RoundTile label="Screenshot" onClick={() => ctx.run(ctx.screenshot)}><ScreenshotIcon size={22} /></RoundTile>;
     case 'fullscreen': return <FullscreenTile />;
-    case 'winter': return <WinterTile ctx={ctx} />;
+    case 'winter': return <SeasonalTile ctx={ctx} />;
     default: return null;
   }
 }

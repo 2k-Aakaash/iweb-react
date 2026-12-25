@@ -1,6 +1,13 @@
 # Winter Wonderland: snow in the wallpaper, snowballs and a snowman
 
-Snow falls through the wallpaper, lit by it, and settles on what is in it: hilltops, branches, a hat brim. It also gathers on the Dock and widgets and falls off when the pointer brushes past. The user can roll snowballs by hand, stack them into a snowman, and throw snowballs at it. Day to day the snowfall is run from Control Center's **Snow** module; Settings has the rest. Play with the snow is hands-on only: there are no buttons for it.
+Snow falls through the wallpaper, lit by it, and settles on what is in it: hilltops, branches, a hat brim. It also gathers on the Dock and widgets and falls off when the pointer brushes past. The user can roll snowballs by hand, stack them into a snowman, and throw snowballs at it. Day to day the snowfall is run from its controls in Control Center's **Seasons** module; **Settings → Seasons** has the rest. Play with the snow is hands-on only: there are no buttons for it.
+
+**Since 3.6 the snow is an effect of the Seasonal Engine** ([SEASONAL.md](SEASONAL.md)). It falls for every experience that asks for it:
+
+- **Winter Wonderland:** any time, while the user has it switched on.
+- **Christmas:** 15–26 December, every year.
+
+Both get one snow between them. The engine decides when it falls, how thick, what may be touched, and how the snowman dresses. Everything in this document is the snow itself.
 
 The design rule: **the snow belongs to the photo.** Nothing is painted over the picture as a separate band or panel. Everything takes its shape and light from the wallpaper:
 
@@ -8,7 +15,7 @@ The design rule: **the snow belongs to the photo.** Nothing is painted over the 
 - flakes are lit by what is behind them;
 - the snowman is lit by the sky, with a rim from the sun when there is one.
 
-It is drawn on three canvases. It uses no libraries: raw WebGL for the snowfall and the snow on the wallpaper, Canvas 2D for the rest, and its own small physics. It costs nothing until it is turned on. When it is turned off it gives back everything: the WebGL context, listeners, timers and canvases.
+It is drawn on three canvases. It uses no libraries: raw WebGL for the snowfall and the snow on the wallpaper, Canvas 2D for the rest, and its own small physics. It costs nothing until an experience with snow is on. When none is, it gives back everything: the WebGL context, listeners, timers and canvases.
 
 ## Where things are
 
@@ -25,23 +32,47 @@ It is drawn on three canvases. It uses no libraries: raw WebGL for the snowfall 
 | Drawing balls, accessories, debris | `src/libs/winter/draw.js` |
 | Wind | `src/libs/winter/wind.js` |
 | Pointer gestures | `src/libs/winter/interactions.js` |
-| Quality profiles, automatic quality | `src/libs/winter/quality.js` |
+| Quality profiles; the snow's own performance manager (used without the Seasonal Engine, and in tests) | `src/libs/winter/quality.js`; frame rates and Automatic's ceiling in `effectConfig.js` |
 | Status for React (`useSyncExternalStore`) | `src/libs/winter/status.js` |
-| Mounting (main bundle, tiny) | `src/components/winter/WinterHost.jsx` |
-| The scene (lazy chunk) | `WinterScene.jsx`, `WinterControls.jsx` in `src/components/winter/`, `src/styles/winter.css` |
-| Control Center: the Snow tile and module | `WinterTile` in `src/components/controlcenter/ControlTiles.jsx`; `src/components/winter/WinterControlView.jsx` (lazy), `src/styles/cc-winter.css` |
-| Dynamic Island | `src/components/winter/WinterIsland.jsx`, wired in `src/components/Music.jsx` |
-| Settings | `src/components/settings/WinterPane.jsx`, `src/styles/settings-winter.css` |
+| As a Seasonal Engine effect: what the experiences ask, as the engine's config (main bundle, pure) | `src/libs/winter/effectConfig.js` |
+| The effect (lazy chunk): its lifecycle, and its overlay | `snowEffect.js`, `WinterControls.jsx` in `src/components/winter/`, `src/styles/winter.css` |
+| Mounting | the Seasonal Engine: `src/components/seasonal/SeasonalHost.jsx`, `src/libs/seasonal/index.js` |
+| Control Center: its controls in the Seasons module | `src/components/winter/SnowControls.jsx` (registered in `src/components/seasonal/controlParts.js`; the module is `SeasonalControlView.jsx`, lazy), `src/styles/cc-winter.css` |
+| Dynamic Island and the Seasons tile: its line, buttons and the tile's word | `src/components/winter/snowHome.jsx` (registered in `src/components/seasonal/homeParts.js`; the island is `SeasonalIsland.jsx`, wired in `src/components/Music.jsx`) |
+| Settings → Seasons (the snow's cards) | `src/components/winter/SnowSettings.jsx` (registered in `src/components/seasonal/settingsParts.js`), `src/styles/settings-winter.css` |
 | Shared text and icons | `src/components/winter/winterText.js`, `winterIcons.jsx` |
 | Tests | `src/libs/winter/__tests__/winter.test.js` |
 
 ## Loading
 
-- **The main bundle carries only** `WinterHost`, `prefs.js`, `status.js`, the island's content and the Snow tile.
-- **When Winter Wonderland is on,** `WinterHost` waits for the browser to be idle (`requestIdleCallback`, at most 1.5 s), then imports `WinterScene`. That chunk is 67 KB (27 KB gzipped).
-- **The Snow module** is its own chunk (5 KB, 2 KB gzipped), fetched the first time it is opened.
-- **If an import fails,** nothing is shown and the desktop carries on.
-- **`WinterScene`** starts the engine in an effect, passes it new settings with `update()`, and calls `dispose()` on unmount.
+- **The main bundle carries only** `prefs.js`, `status.js`, `effectConfig.js` and the snow's line and buttons for the island and the Seasons tile (`snowHome.jsx`).
+- **When an experience that asks for snow is on,** the Seasonal Engine imports `snowEffect.js`. The engine itself starts once the browser is idle (`requestIdleCallback`, at most 1.5 s). That chunk, with the engine, physics, renderer and controls, is 73 KB (29 KB gzipped).
+- **Control Center's Seasons module**, with the snow's controls, is its own chunk (3.4 KB of script and 2.9 KB of CSS), fetched the first time it is opened.
+- **If an import fails,** that effect is marked failed, nothing is shown, and the desktop carries on.
+- **The Seasonal Engine runs its lifecycle** (`libs/seasonal/units.js`):
+  - `create` starts the engine with nothing showing and nothing to touch;
+  - `activate` lets the snow fall in, and only once it's all there lets it settle and be touched;
+  - `update` passes new config (see below);
+  - `pause` and `resume` follow the tab being hidden and shown;
+  - `deactivate` stops the settling and the touching (a held snowball is let go), then the snow dies away;
+  - `dispose` saves the scene and gives everything back.
+
+## What the Seasonal Engine controls
+
+`snowConfig` (`effectConfig.js`) turns what the experiences that are on ask for into the snow engine's config. The engine applies it live:
+
+| Method | What it does |
+| --- | --- |
+| `show(ms)`, `hide(ms)` | The snow arrives or leaves over `ms`: the flakes fade in or out one by one (`uPresence` in the shader), and the lying snow and the veil fade with them. |
+| `setDensity(d)` | How much of the snowfall falls: 0.55–1, from the experience's level. Christmas thickens from the 15th to the 24th. |
+| `setInteractive(on)` | Whether the snow can be touched at all. Off lets a held snowball go and drops an aim. |
+| `setAllow({ parting, wind, brushing, rolling, snowman, throwing })` | Which interactions the experiences offer and the user allows (Settings → Seasons → Interactions). Each also needs its own switch in the snow's settings. |
+| `setAccumulate(on)` | Whether snow settles. It starts after the snow has fully arrived and stops first when it leaves. |
+| `setLook(look)` | The experience's look for the snowman: Christmas's `{ hat: 'santa', dress: […] }` gives him a Santa hat, and a finished snowman dresses himself in what `dress` lists. |
+| `setStill(on)` | Seasonal animations off: the snow holds still, as with Reduce Motion. |
+| `suspend()`, `resume()` | The tab is hidden: nothing runs. |
+
+**The snowman and the snow on the ground are never deleted when an experience ends.** They're saved on `dispose` and come back the next time snow falls.
 
 ## Layers
 
@@ -180,7 +211,7 @@ The snow's texture shows through on top, so a lit ball is never a flat white dis
 
 ## The loop
 
-- **One `requestAnimationFrame` loop,** running only while something needs it. It stops when the snow is paused, Reduce Motion is on, nothing moves, or the tab is hidden.
+- **One loop, on the Seasonal Engine's shared frame** (`libs/seasonal/frames.js`: `requestFrame`), so every seasonal effect shares one `requestAnimationFrame`. It runs only while something needs it. It stops when the snow is paused, Reduce Motion or Animations is off, nothing moves, or the tab is hidden.
 - **Each layer has its own rate:**
   - **Sky:** the profile's frame rate.
   - **Play layer:** at most 60 fps, only when something changed. It also redraws on sky frames while there are balls, so the scarf and arms move with the wind.
@@ -195,25 +226,33 @@ The snow's texture shows through on top, so a lit ball is never a flat white dis
 | High | 700 | 8 | 1.5 | 30 |
 | Ultra | 1100 | 10 | 2 | 60 |
 
-- **Counts are scaled by intensity:** Light 0.32, Moderate 0.6, Heavy 0.85, Blizzard 1.
+- **Quality is the Seasonal Engine's setting** (Settings → Seasons → Performance), shared by every effect. A quality chosen for Winter Wonderland in 3.5 carries over once.
+- **The snow takes a seat in the engine's frame budget** (`services.budget`, [SEASONAL.md](SEASONAL.md) 6) rather than running its own manager. With the snow alone, the budget steps exactly as its own manager did (same thresholds, same frames: tested over 12,000 frame times), so its quality hasn't changed. With another effect running, the one costing the most steps down first. The snow notices a level changed for it at its next frame and resizes its canvases then.
+- **Counts are scaled by intensity:** Light 0.32, Moderate 0.6, Heavy 0.85, Blizzard 1. The experience's density scales them again.
 - **The play and front layers** draw at the profile's scale + 0.25 (at most 2, never above the screen's).
 - **Automatic** starts from the screen's size in device pixels and what WebGL offers, never the user agent.
   - It steps down when frames run long and back up, more cautiously, when there is room.
-  - It never goes above High.
+  - It never goes above High (`SNOW_AUTO_CEILING`); Ultra is only by choice.
 
 ## Controls
 
-- **Control Center → Snow.** The tile's icon turns Winter Wonderland on and off. Its label opens the module, which has:
-  - On/Off;
-  - Snowfall (a radio group: one Tab stop, arrow keys to choose);
+- **Control Center → Seasons** (the tile was **Snow** in 3.5, and keeps its id, `winter`, so arrangements saved then keep it). The tile names what's on (Christmas, Winter Wonderland), or says Paused while the snow is. Its icon goes through the Seasonal Engine:
+  - **Off** (`seasonal.dismiss()`): a preview ends. Otherwise this year's Christmas is turned off (next year's comes by itself), Winter Wonderland is switched off, and Manual goes back to Automatic.
+  - **On** (`seasonal.restore('winter-wonderland')`): Off becomes Automatic and today's calendar experiences come back. With nothing on today, Winter Wonderland is switched on.
+
+  Its label opens the module, titled with the experience's name. The module has:
+  - On/Off, with what the snow is doing (Snowing, Paused) and the experience's line (Christmas Eve, 5 days until Christmas);
+  - the snow's controls, under **Snow**: Snowfall (a radio group: one Tab stop, arrow keys to choose);
   - Wind and Pause;
+  - Play the experience's soundscape, when it has one (Christmas by the fire);
   - a one-line reminder of how to play with the snow, while it is falling;
-  - a link to Settings.
+  - a link to Settings → Seasons.
 
   There are no snowball buttons. Rolling, stacking and throwing are done with the pointer on the snow itself; buttons for them made the snow feel like a game's menu, not snow.
-- **Turning Winter Wonderland on in Settings** adds the tile when it isn't there. Edit Controls, or **Show Snow in Control Center** in Settings, takes it off.
+- **Turning Winter Wonderland on in Settings** adds the tile when it isn't there. Edit Controls, or **Show in Control Center** in Settings → Seasons → General, takes it off.
 - **On the desktop** there is no button. There is only the row of accessories above a finished snowman, shown only while the pointer is over him.
-- **The Dynamic Island's** left button opens Control Center at Snow, even when the tile isn't on the grid.
+- **The Dynamic Island** (Settings → Seasons → General → Show in the Dynamic Island; it was the snow's own switch in 3.5, and a choice made then carries over) is the Seasonal Engine's, for any experience ([SEASONAL.md](SEASONAL.md) 14). The snow adds its line and its buttons: Snowing, Snowfall paused, Building a snowman; Pause or Resume snowfall, and Wave hello once the snowman is finished. Its left button opens Control Center's Seasons module, even when the tile isn't on the grid.
+- **The island names the experience.** At Christmas it counts down ("3 days until Christmas", "Christmas is tomorrow"), then names the day: Christmas Eve, Christmas Day. During a preview it says Preview. A paused snowfall or a snowman going up comes before the countdown.
 
 ## Saving
 
@@ -224,17 +263,18 @@ The snow's texture shows through on top, so a lit ball is never a flat white dis
   - 2 s after a change, and the snow at least every 30 s;
   - on `pagehide` and when the tab is hidden;
   - never before the saved scene has been restored.
-- **Remove Snowman, Clear Snow and Reset** (in Settings) are commands: `WINTER_COMMAND`, stamped with the time. They work whether the scene is running or not.
+- **Remove Snowman, Clear Snow and Reset** (Settings → Seasons → Your Snow Scene) are commands: `WINTER_COMMAND`, stamped with the time. They work whether the scene is running or not.
+- **Nothing is deleted when an experience ends.** On 27 December Christmas goes, but the snowman stays saved, and he's there the next time snow falls.
 
 ## Accessibility
 
-- **The snowfall** (on/off, intensity, wind, pause) can be run by keyboard from Control Center's Snow module. Playing with the snow (rolling, stacking, throwing) is pointer-only.
+- **The snowfall** (on/off, intensity, wind, pause) can be run by keyboard from Control Center's Seasons module. Playing with the snow (rolling, stacking, throwing) is pointer-only.
 - **Announcements** go out through an `aria-live` region on the desktop, and a `role=status` line in the module.
 - **`prefers-reduced-motion`** is followed live. The flakes hold still and the close flakes are off; snowballs still work.
 
 ## Tests
 
-- **`npx vitest run src/libs/winter`:** 47 tests. They cover:
+- **`npx vitest run src/libs/winter`:** 52 tests. They cover:
   - prefs normalisation and the scene's validation;
   - wind;
   - ground detection, including a post that must not spike the line;
@@ -248,7 +288,8 @@ The snow's texture shows through on top, so a lit ball is never a flat white dis
     - no snow on short dashes, and rounded cap ends;
   - the field's size, the snow's light (snowballs stay white under an orange sky), and the ground texture;
   - snowpack growth, digging and saving;
-  - quality profiles and automatic steps;
+  - quality profiles and automatic steps, and switching Automatic on and off while running (`setAuto`);
+  - the snow as an effect: what each experience's effects, interactions, level and look become (`snowConfig`);
   - flakes;
   - physics, including crumbling at the screen's side and on a hard landing, chipping, and scaling down oversized saved balls.
 - **The browser runs** (Playwright on Chrome with the real GPU, at 1536 × 725 and 125% scaling) aren't in the repo. They cover the look on real and synthetic wallpapers, the snowman dressing himself, a snowball breaking at the screen's edge, the Control Center module by keyboard, the Light appearance, performance, and 40 on/off cycles for leaks.

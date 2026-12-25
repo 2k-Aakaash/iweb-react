@@ -78,16 +78,3 @@
     animation: none;
   }
 }
-
-/* Settings → Winter Wonderland */
-.winter-settings-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-}
-
-.winter-settings-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}

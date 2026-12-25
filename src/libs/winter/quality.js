@@ -8,11 +8,13 @@
 // pixel ratio, WebGL limits: never the user agent) and then follows measured frame times: it
 // steps down when frames run long and, more cautiously, back up when there is plenty of room.
 
+import { SNOW_AUTO_CEILING, SNOW_FRAME_RATES } from './effectConfig.js';
+
 export const PROFILES = {
-  low: { id: 'low', flakes: 180, foreground: 4, dpr: 1, fps: 24 },
-  balanced: { id: 'balanced', flakes: 420, foreground: 6, dpr: 1.25, fps: 30 },
-  high: { id: 'high', flakes: 700, foreground: 8, dpr: 1.5, fps: 30 },
-  ultra: { id: 'ultra', flakes: 1100, foreground: 10, dpr: 2, fps: 60 },
+  low: { id: 'low', flakes: 180, foreground: 4, dpr: 1, fps: SNOW_FRAME_RATES.low },
+  balanced: { id: 'balanced', flakes: 420, foreground: 6, dpr: 1.25, fps: SNOW_FRAME_RATES.balanced },
+  high: { id: 'high', flakes: 700, foreground: 8, dpr: 1.5, fps: SNOW_FRAME_RATES.high },
+  ultra: { id: 'ultra', flakes: 1100, foreground: 10, dpr: 2, fps: SNOW_FRAME_RATES.ultra },
 };
 export const ORDER = ['low', 'balanced', 'high', 'ultra'];
 export const MAX_FLAKES = PROFILES.ultra.flakes;
@@ -42,8 +44,12 @@ export const PLAY_FPS = 60;
  * Follows frame times and says when Automatic should change profile.
  * `sample(ms)` takes the time between two drawn frames of the falling snow; it returns
  * 'down', 'up' or null.
+ *
+ * Running as a seasonal effect, the snow takes a seat in the Seasonal Engine's shared frame
+ * budget instead (libs/seasonal/budget.js), which does the same for one effect and shares
+ * the budget fairly between several. This is the snow on its own (tests, or no engine).
  */
-export function createPerformanceManager({ profile = 'balanced', auto = true, ceiling = 'high' } = {}) {
+export function createPerformanceManager({ profile = 'balanced', auto = true, ceiling = SNOW_AUTO_CEILING } = {}) {
   let current = profile;
   let slow = 0;
   let fast = 0;
@@ -61,6 +67,16 @@ export function createPerformanceManager({ profile = 'balanced', auto = true, ce
       slow = 0;
       fast = 0;
       cooldown = 60;
+    },
+    /** Automatic adapts the profile to how the frames keep up; a chosen quality stays put. */
+    setAuto(on) {
+      auto = Boolean(on);
+      avg = 0;
+      slow = 0;
+      fast = 0;
+    },
+    get auto() {
+      return auto;
     },
     sample(ms) {
       if (!auto || !(ms > 0) || ms > 1000) return null; // a hidden tab's gap isn't a slow frame

@@ -264,6 +264,69 @@ export function drawHat(g, r) {
   g.restore();
 }
 
+const SANTA = '#c8202b';
+const SANTA_DARK = '#7f0f18';
+const FUR = '#fbf8f3';
+const FUR_SHADE = '#d9d1c4';
+
+/** A fluffy white shape: fur, or a pom-pom (deterministic bumps, so it doesn't shimmer). */
+function fluff(g, x, y, rx, ry, bumps) {
+  const grad = g.createLinearGradient(0, y - ry, 0, y + ry);
+  grad.addColorStop(0, FUR);
+  grad.addColorStop(1, FUR_SHADE);
+  g.fillStyle = grad;
+  g.beginPath();
+  for (let k = 0; k <= bumps; k += 1) {
+    const a = (k / bumps) * TAU;
+    const rr = k % 2 ? 0.9 : 1.05;
+    g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rx * rr, y + Math.sin(a) * ry * rr);
+  }
+  g.closePath();
+  g.fill();
+}
+
+/**
+ * A Santa hat on a head of radius `r` (drawn above its centre): a red cap rising and flopping
+ * over to one side, a white fur brim, a pom-pom on its tip, which `sway` (−1…1) swings.
+ */
+export function drawSantaHat(g, r, sway = 0) {
+  g.save();
+  g.translate(-r * 0.04, -r * 0.7);
+  g.rotate(-0.1);
+  const w = r * 0.98;
+  const s = Math.max(-1, Math.min(1, sway));
+  const tipX = w * 1.2 + s * r * 0.07;
+  const tipY = -r * 0.42 + Math.abs(s) * r * 0.05;
+  // The cap: up from the brim, over the top, and hanging down the side to its tip.
+  const cap = g.createLinearGradient(-w, -r, w, 0);
+  cap.addColorStop(0, SANTA_DARK);
+  cap.addColorStop(0.42, SANTA);
+  cap.addColorStop(1, SANTA_DARK);
+  g.fillStyle = cap;
+  g.beginPath();
+  g.moveTo(-w * 0.9, 0);
+  g.bezierCurveTo(-w * 0.82, -r * 0.78, -w * 0.02, -r * 1.16, w * 0.55, -r * 1.02);
+  g.quadraticCurveTo(w * 1.02 + s * r * 0.04, -r * 0.94, tipX, tipY);
+  g.quadraticCurveTo(w * 0.96, -r * 0.78, w * 0.62, -r * 0.66);
+  g.quadraticCurveTo(w * 0.84, -r * 0.34, w * 0.9, 0);
+  g.closePath();
+  g.fill();
+  // The fold, where it flops over.
+  g.strokeStyle = 'rgba(70,6,12,0.45)';
+  g.lineWidth = Math.max(0.8, r * 0.035);
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(w * 0.3, -r * 0.92);
+  g.quadraticCurveTo(w * 0.52, -r * 0.8, w * 0.64, -r * 0.67);
+  g.stroke();
+  // The fur brim.
+  const bh = r * 0.3;
+  fluff(g, 0, -bh * 0.1, w * 1.02, bh * 0.6, 28);
+  // The pom-pom.
+  fluff(g, tipX, tipY + r * 0.04, r * 0.18, r * 0.18, 14);
+  g.restore();
+}
+
 /**
  * A knitted scarf round the neck (the top of the middle ball, radius `rm`; head radius `rh`),
  * its loose end lifted by `wind` (−1…1) and fluttering with time `t`.
@@ -317,7 +380,7 @@ export function drawScarf(g, rm, rh, wind, t) {
 }
 
 /** A knocked-off accessory on its own (a piece tumbling to the ground). */
-function drawPiece(g, p, t) {
+function drawPiece(g, p, t, santa) {
   g.save();
   g.translate(p.x, p.y);
   g.rotate(p.angle);
@@ -325,7 +388,8 @@ function drawPiece(g, p, t) {
   const r = p.scale;
   if (p.kind === 'hat') {
     g.translate(0, r * 0.7);
-    drawHat(g, r);
+    if (santa) drawSantaHat(g, r);
+    else drawHat(g, r);
   } else if (p.kind === 'nose') {
     g.translate(-r * 0.3, 0);
     drawNose(g, r);
@@ -482,7 +546,7 @@ function drawFoot(g, r, color, scale, seed) {
  * Draws the play layer. `scene`: { vw, vh, dpr, alpha (interpolation), time, wind (px/s),
  * scale, light ({ glow, tint, level, sun, sunColor, snow, key, fill } from the wallpaper), aim:
  * { x, y, vx, vy } | null, showDress, groundSnow ([r, g, b]: the colour of the snow the balls
- * stand in) }
+ * stand in), look (the experience's touches: { hat: 'santa' } at Christmas) }
  */
 export function drawPlay(g, world, scene) {
   const { vw, vh, alpha, time, scale } = scene;
@@ -571,6 +635,7 @@ export function drawPlay(g, world, scene) {
   }
 
   // The snowman's accessories, in the same light.
+  const santa = scene.look?.hat === 'santa';
   const man = world.snowman();
   if (man && scene.showDress) {
     const at = light?.key || KEY;
@@ -601,11 +666,12 @@ export function drawPlay(g, world, scene) {
     if (dress.eyes) drawEyes(g, man.head.r);
     if (dress.mouth) drawMouth(g, man.head.r);
     if (dress.nose) drawNose(g, man.head.r);
-    if (dress.hat) drawHat(g, man.head.r);
+    if (dress.hat && santa) drawSantaHat(g, man.head.r, windN);
+    else if (dress.hat) drawHat(g, man.head.r);
     g.restore();
     g.filter = 'none';
   }
-  for (const piece of world.pieces) drawPiece(g, piece, time);
+  for (const piece of world.pieces) drawPiece(g, piece, time, santa);
 
   // Thrown snowballs.
   for (const p of world.projectiles) {

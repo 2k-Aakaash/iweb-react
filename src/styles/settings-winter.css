@@ -1,4 +1,17 @@
-/* Settings → Winter Wonderland (components/settings/WinterPane.jsx). */
+/* Settings → Seasons (components/settings/SeasonsPane.jsx): its cards, the snow's among them.
+   Loaded with Settings, so the pane looks the same whether or not the snow is falling. */
+
+.winter-settings-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.winter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
 .winter-pane .settings-group-card-title {
   margin-top: 18px;

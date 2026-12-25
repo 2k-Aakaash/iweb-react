@@ -23,11 +23,13 @@ export const CONTROLS = Object.freeze({
   timer: { label: 'Timer', size: 'small' },
   screenshot: { label: 'Screenshot', size: 'small' },
   fullscreen: { label: 'Full Screen', size: 'small' },
-  winter: { label: 'Snow', size: 'medium' },
+  // Seasons: what's on for the season (Christmas, Winter Wonderland). Its id is the one it had
+  // as Snow (3.5), so arrangements saved then keep it.
+  winter: { label: 'Seasons', size: 'medium' },
 });
 
-/** Today's arrangement, as in the macOS 26 Control Center (Full Screen and Snow can be added;
- *  turning Winter Wonderland on adds Snow). */
+/** Today's arrangement, as in the macOS 26 Control Center (Full Screen and Seasons can be
+ *  added; turning Winter Wonderland on adds Seasons). */
 export const DEFAULT_CONTROLS = Object.freeze([
   'connection', 'nowPlaying', 'widgets', 'glassClock', 'focus', 'showDesktop', 'editWidgets',
   'display', 'sound', 'nightShift', 'calculator', 'timer', 'screenshot',

@@ -117,8 +117,8 @@ const TILES = {
       <path d="M10.4 9.6v4.8L14.6 12z" fill="#d91f1f" stroke="none" />
     </>
   ) },
-  // Winter Wonderland: a snowflake.
-  winter: { from: '#7cc4ff', to: '#2f6fd6', glyph: (
+  // Seasons (Christmas, Winter Wonderland): a snowflake.
+  seasons: { from: '#7cc4ff', to: '#2f6fd6', glyph: (
     <>
       <path d="M12 4v16M5.1 8l13.8 8M5.1 16l13.8-8" />
       <path d="M10 5.4 12 7l2-1.6M10 18.6 12 17l2 1.6" />

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import GlassSurface from '../glass/GlassSurface';
+import { usePref } from '../../libs/prefs/storedPref';
+import { winterPref } from '../../libs/winter/prefs';
 import { useWinterStatus, winterController } from '../../libs/winter/status';
 import { DressIcon } from './winterIcons';
 import { DRESS, STAGE_TEXT } from './winterText';
@@ -11,8 +13,11 @@ import { DRESS, STAGE_TEXT } from './winterText';
 //   a row of accessories above a finished snowman, shown only while the pointer is over it
 //   (he dresses himself with a face and arms when finished; a scarf or a hat is up to you);
 //   a polite announcement of each stage (aria-live), for screen readers.
+//
+// It's the snow effect's overlay (snowEffect.js): SeasonalHost renders it while the snow is on.
 
-export default function WinterControls({ settings }) {
+export default function WinterControls() {
+  const settings = usePref(winterPref);
   const status = useWinterStatus();
   const [message, setMessage] = useState('');
   const [near, setNear] = useState(false);

@@ -5,10 +5,12 @@ import GlassSurface from './glass/GlassSurface';
 import { useMacWindow } from '../libs/window/useMacWindow';
 import MacSlider from './ui/MacSlider';
 import AmbienceIsland from './ambience/AmbienceIsland';
-import WinterIsland from './winter/WinterIsland';
+import SeasonalIsland from './seasonal/SeasonalIsland';
 import { usePref } from '../libs/prefs/storedPref';
-import { winterPref } from '../libs/winter/prefs';
-import { useWinterStatus } from '../libs/winter/status';
+import { islandInfo, useSeasonal } from '../libs/seasonal';
+import { seasonalPref } from '../libs/seasonal/prefs';
+import { islandModel } from './seasonal/island';
+import { useHomeParts } from './seasonal/homeParts';
 import AtmosphereGlyph from './ambience/AtmosphereGlyph';
 import { getAmbience, openAtmosphere, openFrontier, useAmbience } from '../libs/ambience/store.js';
 import { environmentById } from '../libs/ambience/environments/index.js';
@@ -117,8 +119,10 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const libraryWindow = useMacWindow({ app: 'music', open: showModal, setOpen: setShowModal, windowRef: libraryWindowRef, overlayRef: libraryOverlayRef, menus: menusRef });
   const [islandState, setIslandState] = useState('collapsed'); // 'collapsed', 'hovered', 'expanded'
   const ambience = useAmbience(); // Atmosphere (libs/ambience): it can take the island too
-  const winter = usePref(winterPref); // Winter Wonderland can show on the island too
-  const winterStatus = useWinterStatus();
+  // What's on for the season (Christmas, Winter Wonderland) can show on the island too.
+  const seasonalState = useSeasonal();
+  const seasonalIslandOn = usePref(seasonalPref).island;
+  const seasonalParts = useHomeParts(seasonalState);
   const [showContextMenu, setShowContextMenu] = useState(false);
   const [contextMenuPos, setContextMenuPos] = useState({ x: 0, y: 0 });
   const [contextMenuTrackId, setContextMenuTrackId] = useState(null);
@@ -1518,8 +1522,8 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     }
     // Atmosphere's own buttons and volume handle their clicks.
     if (e.target.closest('.island-ambience-volume, .island-evolution, .island-ambience-open')) return;
-    // Winter Wonderland on the island: its buttons act; anywhere else expands it.
-    if (winterOnIsland) {
+    // A seasonal experience on the island: its buttons act; anywhere else expands it.
+    if (seasonalOnIsland) {
       if (islandState !== 'expanded') setIslandState('expanded');
       return;
     }
@@ -1571,14 +1575,15 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const activeTrack = currentTrack || (library.length > 0 ? library[0] : null);
   // Atmosphere shares the island: it shows while it has a session, unless a song is playing.
   const ambienceOnIsland = ambience.session && (!isPlaying || library.length === 0);
-  // Winter Wonderland's indicator (when it's on and asked for): while no song plays and
-  // Atmosphere isn't on the island.
-  const winterOnIsland = winter.enabled && winter.island && winterStatus.running && !ambienceOnIsland && !isPlaying;
+  // What's on for the season (when it's asked for, and has something to show): while no song
+  // plays and Atmosphere isn't on the island.
+  const seasonalIsland = seasonalIslandOn && !ambienceOnIsland && !isPlaying ? islandModel(seasonalState, islandInfo(seasonalState), seasonalParts) : null;
+  const seasonalOnIsland = Boolean(seasonalIsland);
 
   return (
     <>
       {/* ── Apple-Style Dynamic Island Music Player ── */}
-      {(library.length > 0 || ambience.session || winterOnIsland) && (
+      {(library.length > 0 || ambience.session || seasonalOnIsland) && (
         <div
           className={`dynamic-island-container active`} 
           id="dynamic-island"
@@ -1586,7 +1591,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
           onMouseLeave={() => { setIslandState('collapsed'); }}
         >
           <div 
-            className={`dynamic-island-pill glass-host ${islandState}${ambienceOnIsland ? ' is-ambience' : ''}${winterOnIsland ? ' is-winter' : ''}`}
+            className={`dynamic-island-pill glass-host ${islandState}${ambienceOnIsland ? ' is-ambience' : ''}${seasonalOnIsland ? ' is-seasonal' : ''}`}
             id="island-pill"
             // The environment's accent: a faint rim, and the level bars (atmosphere.css).
             style={ambienceOnIsland ? { '--atm-accent': environmentById(ambience.environmentId)?.accent } : undefined}
@@ -1594,9 +1599,9 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
           >
             <GlassSurface preset="pill" />
             {ambienceOnIsland && <AmbienceIsland state={ambience} expanded={islandState === 'expanded'} />}
-            {winterOnIsland && <WinterIsland status={winterStatus} settings={winter} expanded={islandState === 'expanded'} />}
+            {seasonalOnIsland && <SeasonalIsland model={seasonalIsland} expanded={islandState === 'expanded'} />}
             {/* 1. Collapsed State Content */}
-            {!ambienceOnIsland && !winterOnIsland && activeTrack && (
+            {!ambienceOnIsland && !seasonalOnIsland && activeTrack && (
               <div className="island-collapsed-content">
                 <img 
                   className="island-art" 
@@ -1618,7 +1623,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
             )}
 
             {/* 2. Hovered State Content */}
-            {!ambienceOnIsland && !winterOnIsland && activeTrack && (
+            {!ambienceOnIsland && !seasonalOnIsland && activeTrack && (
               <div className="island-hovered-content">
                 <img 
                   className="island-art" 
@@ -1645,7 +1650,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
             )}
 
             {/* 3. Clicked/Expanded State Content */}
-            {!ambienceOnIsland && !winterOnIsland && islandState === 'expanded' && activeTrack && (
+            {!ambienceOnIsland && !seasonalOnIsland && islandState === 'expanded' && activeTrack && (
               <div className="island-expanded-content">
                 <div className="expanded-top-row">
                   <img 

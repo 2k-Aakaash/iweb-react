@@ -15,7 +15,7 @@ import UpdateNotice from './components/update/UpdateNotice';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import AmbienceGlow from './components/ambience/AmbienceGlow';
 import AtmosphereServices from './components/ambience/AtmosphereServices';
-import WinterHost from './components/winter/WinterHost';
+import SeasonalHost from './components/seasonal/SeasonalHost';
 import { ATMOSPHERE_OPEN_EVENT, FRONTIER_OPEN_EVENT } from './libs/ambience/store.js';
 import { THEME_STORE_OPEN_EVENT } from './libs/theme/storeEvents';
 import AppsLauncher from './components/apps/AppsLauncher';
@@ -488,8 +488,8 @@ export default function App() {
       {/* Atmosphere's edge glow while it plays */}
       <AmbienceGlow />
       <AtmosphereServices />
-      {/* Winter Wonderland: nothing of it loads unless it's on (Settings → Winter Wonderland) */}
-      <WinterHost />
+      {/* Seasonal experiences (Christmas, Winter Wonderland): nothing of them loads unless one is on */}
+      <SeasonalHost />
 
       <style>{`
         #clock {

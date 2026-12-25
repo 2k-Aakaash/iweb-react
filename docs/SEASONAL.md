@@ -1,0 +1,704 @@
+# Seasonal Engine: experiences that come and go with the calendar
+
+iWeb changes with the year. An **experience** is something seasonal on the desktop: Christmas, with snow, lights on the Dock and a snowman in a Santa hat. The Seasonal Engine decides which experiences are on today, and runs what they need. It doesn't draw any of it itself.
+
+Christmas is the only full experience. **Winter Wonderland** (3.5's snow, on whenever the user switches it on) is registered as an experience too, so the two share one snow.
+
+The design rules:
+
+- **An experience is data.** Its definition is checked when it's registered. Its only code is an optional module loader, held by the registry beside it.
+- **The engine never names an experience or an effect.** It asks the registries. The next season is a registration, not a change to the engine.
+- **The homepage never names one either.** The Dynamic Island, Control Center and Settings show what the experience's data says (its days, its countdown, its own settings) and what each running effect adds through its registered UI parts (see 14).
+- **Only what's on is loaded.** With nothing seasonal on, the engine fetches no effect code and creates no canvas or WebGL context. It asks for no animation frames.
+- **One instance of each effect, ever.** Two experiences asking for snow get one snow.
+- **The user's choices win.** The calendar never overrides Manual or Off. Turning Christmas off in Control Center turns off this year's Christmas only.
+
+## Where things are
+
+| Part | Files |
+| --- | --- |
+| Dates, schedules, day references, date rules, phases | `src/libs/seasonal/calendar.js` |
+| Astronomical date calculators (new and full moons, solstices and equinoxes), for future date rules; not loaded by iWeb today | `src/libs/seasonal/astro.js` |
+| Regional calendars, countries and places, the automatic region | `src/libs/seasonal/regions.js` |
+| What an experience is: schema, defaults, validation | `src/libs/seasonal/schema.js` |
+| The experience and effect registries | `src/libs/seasonal/registry.js` |
+| Which experiences are on, priority, composition (pure) | `src/libs/seasonal/resolver.js` |
+| Lifecycle of effects and decorations, transitions | `src/libs/seasonal/units.js` |
+| Looking at the calendar again (midnight, tab shown) | `src/libs/seasonal/clock.js` |
+| One animation frame for every effect, and what each costs | `src/libs/seasonal/frames.js` |
+| The frame budget the effects share (quality levels) | `src/libs/seasonal/budget.js` |
+| The engine | `src/libs/seasonal/engine.js` |
+| The user's choices (a stored pref) | `src/libs/seasonal/prefs.js` |
+| iWeb's engine: registrations, settings adapter, region signals, soundscape offer, hooks | `src/libs/seasonal/index.js` |
+| The experiences | `src/libs/seasonal/experiences/` (`christmas.js`, `winterWonderland.js`, `index.js`) |
+| The snow effect | `src/libs/winter/effectConfig.js` (config, main bundle); `src/components/winter/snowEffect.js` (provider, lazy); `src/libs/winter/` (the simulation: [WINTER.md](WINTER.md)) |
+| Christmas's decorations | `src/components/seasonal/christmas/` (`module.js`, `lights.js`), `src/styles/seasonal-christmas.css` (lazy) |
+| Mounting | `src/components/seasonal/SeasonalHost.jsx` (in `App.jsx`) |
+| The homepage's seasonal surfaces (any experience) | the greeting (`Quote.jsx`); the Dynamic Island (`Music.jsx`, `seasonal/SeasonalIsland.jsx`, `seasonal/island.js`); Control Center's Seasons tile and module (`controlcenter/ControlTiles.jsx`, `seasonal/SeasonalControlView.jsx`); glyphs (`seasonal/icons.js`, `seasonal/seasonalIcons.jsx`) |
+| Each effect's UI parts, by provider id | `src/components/seasonal/homeParts.js`, `controlParts.js`, `settingsParts.js`; the snow's: `src/components/winter/snowHome.jsx`, `SnowControls.jsx`, `SnowSettings.jsx` |
+| Settings → Seasons, and the row in Appearance | `src/components/settings/SeasonsPane.jsx`, `seasonsControls.jsx`, `seasonsText.js` |
+| Tests | `src/libs/seasonal/__tests__/` (14 files), `src/components/seasonal/__tests__/island.test.js`; the snow's config in `src/libs/winter/__tests__/winter.test.js` (see Testing) |
+
+## 1. Architecture
+
+```
+ seasonal_settings ─┐        holiday country, Weather's place ─┐
+ winter_settings ───┤                                          │
+                    ▼                                          ▼
+              prefs adapter                               signals()
+                    │                                          │
+                    └──────────────► engine.js ◄───────────────┘
+                                      │   │
+            calendar.js: today ───────┘   │
+                                          ▼
+                      resolver.js: which experiences, composed (pure)
+                                          │
+                                          ▼
+                 demand: one unit per shown experience's module,
+                         one per effect provider the composed effects need
+                                          │
+                                          ▼
+                 units.js: load, activate, update, pause, deactivate, dispose
+                     │                                     │
+                     ▼                                     ▼
+       effect providers (snow: libs/winter)   experience modules (Christmas's lights)
+                                          │
+              state (useSeasonal) ────────┴──► greeting, island, Control Center, Settings
+```
+
+**Each evaluation:**
+
+1. Takes today's local date.
+2. Takes the region: the user's choice, or one worked out from what they've told iWeb (and, either way, what Automatic would find, for Settings).
+3. Resolves which experiences are shown and what they come to together.
+4. Turns that into demand: what should be running, with what config. Each experience's module gets its own settings (`config.settings`, from its `options`) and whether anything may move (`config.animations`: the user's Animations switch and the system's Reduce Motion).
+5. Hands it to the units, which start, update or stop things, with their transitions. Every unit is also given the shared `services` (the frame budget).
+6. Marks the page: `html[data-season]` lists the experiences on it (see 7).
+7. Publishes the state for React (`useSeasonal`, through `useSyncExternalStore`): what's shown, today's greeting, each shown experience's named day and countdown, its island data, the region and season, and what overlaps.
+
+**The engine evaluates:**
+
+- at load, synchronously, so the controls are right on the first frame; nothing is loaded or started then;
+- at `start()`, which `SeasonalHost` calls once the desktop is idle (`requestIdleCallback`, at most 1.5 s);
+- a second after local midnight, and whenever the tab is shown again;
+- whenever a setting changes: its own, the snow's, or the Calendar's holiday country;
+- on preview, dismiss and restore.
+
+**The spec's suggested modules, and where they are:**
+
+| Suggested | Here |
+| --- | --- |
+| SeasonalEngine, ExperienceManager | `engine.js` |
+| ExperienceResolver | `resolver.js` |
+| ExperienceRegistry, EffectRegistry | `registry.js` |
+| ExperienceLifecycle, EffectLifecycle, AtmosphereManager | `units.js`, driven by `engine.js` |
+| SeasonalConfiguration | `schema.js` |
+| SeasonalCalendar, DateEvaluator, RecurrenceResolver, CalendarRules | `calendar.js` |
+| RegionalCalendar | `regions.js` |
+| TimezoneManager | `calendar.js` (`localDate`), `clock.js` |
+| RenderCoordinator | `frames.js`, `budget.js` |
+| TransitionManager | `transitions` in `schema.js`; their order in `engine.js` and `units.js`; each instance's `activate` and `deactivate` |
+| SeasonalPreferences, ExperienceOverrides, SeasonalStorage, SeasonalState | `prefs.js`, on iWeb's `createStoredPref` |
+| HomepageIntegration, SettingsIntegration | `index.js`, `SeasonalHost.jsx`, `components/seasonal/` (the island, Control Center, the parts registries), `SeasonsPane.jsx` |
+
+The suggested tree had more files than the work needed. Modules were merged where splitting them would only have added indirection.
+
+## 2. The calendar (`calendar.js`)
+
+- **Dates are calendar dates,** `{ y, m, d }`. Dates are compared as day numbers, never by milliseconds, so a daylight-saving change or a UTC offset can't move a day.
+- **`localDate(now, timeZone?)`** is today in the user's own calendar. It defaults to the system's time zone. Each evaluation reads it afresh, so a new time zone (travel, a changed system setting) is simply followed.
+- **Schedules:**
+
+| Type | Fields | Example |
+| --- | --- | --- |
+| `annual` | `start`, `end`: `{ month, day }`; `leapDay`: `'feb28'` or `'mar1'` | Christmas: 15–26 December. An end before the start crosses the new year (`12-20` to `01-05`). |
+| `range` | `start`, `end`: `'YYYY-MM-DD'` | A one-off event. |
+| `movable` | `rule`, `params`, `before`, `after` (days) | Easter (`rule: 'easter'`); "the last Monday in May" (`'nth-weekday'`, `{ month: 5, weekday: 1, n: -1 }`); any rule added with `registerRule`. |
+| `season` | `season`: a season id | "autumn" in the user's regional calendar (see 13). |
+| `manual` | none | Never on by itself. Winter Wonderland is on while the user has it switched on. |
+
+- **An occurrence** is `{ start, end, main, key }`.
+  - The key is its start date (`'2026-12-15'`). It names this year's Christmas apart from next year's: a Christmas turned off is this occurrence, and the soundscape is offered once per occurrence.
+  - `main` is its main day, if it has one: a movable festival's own date (Easter Sunday, inside its `before`/`after` days), or an optional `main` given to an `annual` (`{ month, day }`) or `range` (`'YYYY-MM-DD'`) schedule. Validation checks it falls inside the schedule.
+- **`occurrenceOn(schedule, date)`** and **`nextOccurrence(schedule, date)`** answer "is it on today?" and "when next?".
+- **Day references** name a day inside an occurrence. Named days, countdowns and phase keyframes all use them:
+
+| Reference | Means | Example |
+| --- | --- | --- |
+| `'MM-DD'` | that date, in whichever of the occurrence's years it falls | `'01-01'` in a 28 December–2 January occurrence is the 1 January after the 28th |
+| an integer | days from the start; negative counts from the end (`-1` is the last day) | `0` is the first day |
+| `'main'`, `'main-1'`, `'main+2'` | the main day, or days before or after it | `'main-1'`: the eve of a movable festival |
+
+  `dayIn(at, occurrence)` resolves one to a full date, so a countdown on 30 December to `'01-01'` is to next year's 1 January (2 days), and `'02-29'` is simply absent in a year without one. Validation refuses a reference that can't be in the schedule. It checks each reference against sample occurrences (three years of an annual or movable schedule; for a `season` schedule, that season in every region that has it):
+  - a `'MM-DD'`, an integer or a `'main±n'` that falls outside an occurrence (`'01-10'` in a 15 December–6 January schedule, day `30` of a 12-day one);
+  - a `'MM-DD'` on a movable schedule (its dates move);
+  - `'main'` without a main day;
+  - `'02-29'` in a schedule that never contains 29 February;
+  - any day reference on a `manual` schedule;
+  - a `season` schedule naming a season no region (or none of its regions) has.
+
+  Phase keyframes are checked the same way, except that integers and `'main±n'` may reach outside the occurrence, so a fade can start before it.
+- **Phases** set how far an experience has come each day, from 0 to 1:
+  - They are keyframes, `{ at, level }`, `at` being a day reference.
+  - The level is interpolated between keyframes.
+  - Christmas uses 0.4 on the 15th, 1 on the 24th and 25th, and 0.5 on the 26th.
+  - The level sets how many of the Dock's lights are lit and how thick the snow falls.
+- **Date rules** give a movable schedule its date each year.
+  - `registerRule(name, { find(year, params), check?(params), kind?, accuracy?, years?, note? })` adds one. It's checked, and the name must be new.
+  - `kind`: `'computed'` (an algorithm) or `'table'` (a list of dates). `accuracy`: `'exact'` (always the day it's kept) or `'approximate'` (can be a day off in some years). `years`: `[from, to]`, the years it can answer for. `note`: what it is, in words. `ruleInfo(name)` reports all four.
+  - **A rule never guesses.** Outside its years, or for a year a table doesn't list, `find` gives nothing, and the experience simply isn't on.
+  - `tableRule(['2026-11-08', '2027-10-29', …], { accuracy, note })` makes a rule from published dates. Its years are the ones it lists.
+  - Built in: `easter` (computed, exact, 1583–4099: the Gregorian algorithm's range) and `nth-weekday` (computed, exact, any year).
+  - Nothing needs a server or an API, so every rule works offline.
+- **Festivals on a lunar or lunisolar calendar** (Diwali, Holi, Pongal, Onam, Lunar New Year) aren't in this release, and no rule for them ships. What a future rule can build on, and its limits:
+  - `astro.js` computes the instants of new and full moons (Meeus, *Astronomical Algorithms*, ch. 49: within a minute or so for years near 2000) and of the solstices and equinoxes (ch. 27: within a minute for 1000–3000; it refuses other years), with ΔT from NASA's polynomials. Its tests check published instants for 2023–2026 to within five minutes, and the Lunar New Year dates for 2020–2033.
+  - **An instant isn't a festival date.** The day a festival is kept depends on rules an algorithm alone doesn't settle: the lunar day (tithi) in force at local sunrise, where in the country that is, leap months, and regional conventions (a month that ends at the new moon or at the full moon). A rule built on `astro.js` must say `accuracy: 'approximate'` unless it implements those. Its test (`astro.test.js`) shows the gap: Holi falls on the full moon's day or the day after, Diwali on the new moon's day or the day before, against the published dates.
+  - For an exact date, a `tableRule` of published dates is the safe choice. It must name its years: a table runs out, and then the festival isn't on rather than on the wrong day.
+  - `src/libs/calendar/india-holidays.json` (the Calendar's Indian holidays, 2025–2028) is used only to test `astro.js`. It isn't a rule: four years of dates aren't a calendar, and the engine never reads it.
+- **Validation:** `checkSchedule` and `checkPhases` list everything wrong. A missing 30 February, an end before its start and an unknown rule are all caught at registration.
+- **Looking again (`clock.js`):**
+  - One timer, set for a second past the next local midnight, never more than an hour ahead. A changed time zone or a sleeping computer is caught within the hour.
+  - The tab being shown again checks at once, because a hidden tab's timers are throttled.
+  - There's no polling. Its tests cover a midnight, a time zone change, the visibility check and stopping.
+
+## 3. The experience registry (`schema.js`, `registry.js`)
+
+`seasonalExperiences.register(definition, { load })` checks the definition (`defineExperience`) and fills in its defaults. It throws an `ExperienceConfigError` that lists every problem, rather than registering half of one. `load` is optional: a function that imports the experience's own module (its decorations). It's called only while the experience is on.
+
+| Field | What it is | Default |
+| --- | --- | --- |
+| `id` | lower-case letters, digits, hyphens | required |
+| `name`, `description` | shown in Settings | required, `''` |
+| `category` | `holiday`, `occasion`, `regional`, `season`, `ambient` | required |
+| `role` | `base` or `occasion` | from the category |
+| `enabled` | on by default? (the user can turn it off) | `true` |
+| `schedule` | see 2 | required |
+| `recurrence` | derived from the schedule (`yearly`, `once`, …) | |
+| `phases` | see 2 | none: always at 1 |
+| `regions` | `['all']` or region ids | `['all']` |
+| `priority` | 0–1000 | from the category |
+| `effects` | effect ids (see 6) | `[]` |
+| `effectsMode` | `add` to the base's effects, or `replace` them | `add` |
+| `interactions` | interaction ids | `[]` |
+| `visual` | plain data its module and the desktop read | `{}` |
+| `soundscape` | `{ scene, title, body }`: an Atmosphere scene to offer | `null` |
+| `transitions` | `{ enter, exit }` (see 7) | `DEFAULT_TRANSITIONS` |
+| `days` | named days: `[{ at, name?, greeting? }]`, up to 16; `at` is a day reference (see 2) | `[]` |
+| `island` | what it shows in the Dynamic Island: `{ title?, icon?, countdown? }`; `countdown` is a day reference | `null`: not on the island |
+| `options` | its own settings, drawn by Settings from this data: up to 8 of `{ id, label, type: 'select' \| 'switch', choices?, default }` | `[]` |
+
+| Category | Role | Priority |
+| --- | --- | --- |
+| `holiday` (a major holiday) | occasion | 100 |
+| `occasion` (a special occasion) | occasion | 80 |
+| `regional` (a regional season) | base | 60 |
+| `season` (a general season) | base | 40 |
+| `ambient` (chosen by the user) | base | 20 |
+| the homepage with nothing on | | 0 |
+
+- **Data only:** every field is checked with `isPlainData`. A function, class instance, `NaN` or cycle anywhere in a definition is refused. That's the Theme Store's rule for themes too.
+- **Only known fields.** A field the schema doesn't know is an error (`unknown field “assets”`), so a definition can't carry something nothing reads. `performance` and `assets` were removed in this release for that reason: nothing implemented them. What an effect needs from the frame budget is its provider's to say (see 6).
+- **`days`:** each `{ at, name, greeting }` (a name up to 40 characters, a greeting up to 60, at least one of them; no day twice). On that day, its `name` is what the island and Control Center call the day ('Christmas Eve'), and its `greeting` is the desktop's greeting ('Merry Christmas'). The occasion's greeting comes before the base's.
+- **`island`:** `title` defaults to the name; `icon` is one of the glyphs iWeb has (`ICONS`: `snowflake`; every one is tested to have a glyph); without one the island shows the title's initial. `countdown` counts the days to that day while the calendar has the experience on, and stops on the day itself. A preview and a Manual choice don't count down: the calendar didn't bring them.
+- **`options`:** an id in camelCase (not `enabled` or `on`, which the engine uses); a `select` has 2–8 `{ value, label }` choices and a default among them; a `switch` has a `true` or `false` default. The user's values are kept in `experiences[id]` (see 9); `optionValues(config, own)` gives each option the user's value if it's still allowed, else its default. The experience's module receives them as `config.settings`. Christmas has one: **Lights on the Dock** (`lights`: Colourful, Warm White, Off).
+- **Definitions are deep-frozen** after registration. Nothing at runtime can change one.
+- **Registration order** is the order Settings lists them in. Christmas is registered first.
+
+## 4. Priority resolution (`resolver.js`)
+
+`resolveExperiences({ registry, date, prefs, region, preview })` is pure: the same inputs always give the same answer, so it's tested without a browser or a clock.
+
+- **Automatic:**
+  - The candidates are every experience that's enabled and fits the region, and that is either:
+    - on by the calendar today, and not turned off for this occurrence, or
+    - on a `manual` schedule and switched on by the user.
+  - They're sorted by priority, then by the occurrence that began most recently (a one-day occasion inside a longer one wins), then by id, so the answer never depends on registration order.
+- **One base and one occasion are shown,** each the first of its role.
+- **The rest are reported** as `overlapping`, so two holidays never fight over the homepage.
+- **Manual** shows only the experience the user chose. The calendar can't override it.
+- **Off** shows nothing.
+- **Preview** shows one experience for the session, whatever the mode and the date.
+
+## 5. Composition (`compose`)
+
+The occasion is laid over the base:
+
+| | Result |
+| --- | --- |
+| `effects`, `interactions` | the base's and the occasion's together, no duplicates (`effectsMode: 'replace'`: the occasion's only) |
+| `visual` | deep-merged; the occasion's values win |
+| `soundscape`, `transitions` | the occasion's (else the base's) |
+| `level` | the highest of the two |
+| `from` | which experiences it came from |
+
+**Example:** Winter Wonderland (base) and Christmas (occasion) give:
+
+- one snow (both ask for `snowfall`, and one provider draws it);
+- Christmas's lights and greeting;
+- the snowman's Santa hat (`visual.snowman`).
+
+Christmas ends on the 27th, and the snow carries on with the snowman in his own hat.
+
+## 6. The Atmosphere Engine: effects (`registry.js`, `frames.js`)
+
+iWeb already has a feature called **Atmosphere**: ambient soundscapes ([ATMOSPHERE.md](ATMOSPHERE.md)). So the spec's Atmosphere Engine is called **effects** in the code: the effect registry, its providers, the shared frame and the units that run them. Experiences use Atmosphere only to offer a soundscape.
+
+- **An effect** is a thing an experience asks for by id: `snowfall`, `snow-accumulation`. Future ones would be ids like `falling-leaves` or `rain`.
+- **A provider draws effects.** Each effect has exactly one provider. One provider may draw several effects in one renderer and one loop: the snow draws the snowfall, the lying snow and the pointer's wind.
+
+```js
+seasonalEffects.register({
+  id: 'snow',
+  name: 'Snow',
+  provides: ['snowfall', 'snow-accumulation'],
+  interactions: ['snow-parting', 'cursor-wind', 'snow-brushing', 'snowball-rolling', 'snowman-building', 'snowball-throwing'],
+  frameRates: { low: 24, balanced: 30, high: 30, ultra: 60 }, // its frames a second at each quality level (optional)
+  autoCeiling: 'high',               // the highest level Automatic may take it to (optional; Ultra is only by choice)
+  settings: winterPref,              // its own stored settings, followed while it runs (optional)
+  load: () => import('../../components/winter/snowEffect.js'),
+  configure: snowConfig,             // what the experiences ask for → its config (optional)
+});
+```
+
+`frameRates` and `autoCeiling` are what the effect asks of the frame budget (below). They're checked at registration: `frameRates` must give all four levels, each 1–120. A provider has only the fields above (`id`, `name`, `provides`, `interactions`, `frameRates`, `autoCeiling`, `load`, `settings`, `configure`); any other is refused, so a definition can't promise something nothing reads. What it draws with (the snow: WebGL, and Canvas 2D when WebGL isn't available) is its own module's business.
+
+- **`plan(effects)`** says which providers the composed effects need. An effect nobody draws yet is skipped, never fatal, so a definition can name an effect before it exists.
+- **`configure(context)`** turns the engine's context into the provider's config. The context:
+  - `effects`: which of its effects are wanted;
+  - `interactions`: the composed ones it offers, or none when the user has turned Interactions off;
+  - `visual`, `level`, `quality`, `animations`;
+  - its own `settings`.
+- **One frame for everything (`frames.js`):** effects call `requestFrame(cb, owner)` and `cancelFrame(id)` instead of `requestAnimationFrame`.
+  - However many effects run, the browser is asked once per frame.
+  - Nothing is asked while nothing needs a frame.
+  - `frameStats()` measures the effects' work per frame, in all and by owner.
+  - `ownerCost(owner)` is an effect's work in milliseconds per second of time (a smoothed one-second window). An effect that hasn't drawn for two seconds (paused, still) costs 0, and its measuring starts afresh when it draws again.
+- **The frame budget (`budget.js`)** decides each effect's quality level. iWeb has one, `seasonalBudget`, given to every unit as `services.budget`.
+  - An effect that draws in frames takes a seat (`budget.join(owner, { profile, auto })`) and reports each frame's time (`seat.sample(ms)`); it gives the seat back (`seat.leave()`) when it stops.
+  - **A chosen quality** (Settings → Seasons → Quality: Low, Balanced, High, Ultra) holds every seat there.
+  - **Automatic** starts each effect where it suits the device. When its frames run well past their budget for about two seconds, quality steps down; when there's room for about twenty, it steps back up, never past the effect's `autoCeiling`. The thresholds are the snow's own from 3.5 (1.6× and 1.15× the frame budget, a cooldown of 60 frames after a change), so the snow alone behaves exactly as it did, frame for frame. A test runs both on the same 12,000 frame times and compares every step.
+  - **With several effects,** it's the one that costs the most (`ownerCost`) that steps down first, whichever effect's frames ran long, so one expensive effect can't keep the others starved. A quality the user chose is never lowered.
+  - **Never silent:** every change is logged to the console (`[seasonal] snow: quality high → balanced (frames ran long)`) and kept (the last 20, `state().changes`); Settings → Seasons → Performance shows each running effect's level and the last change.
+  - The budget is a few comparisons per frame and holds nothing while no effect runs.
+- **Renderers:**
+  - The snow uses one WebGL context for its whole sky (two programs), with a Canvas 2D fallback.
+  - Christmas's lights are plain elements and CSS, with no canvas.
+  - A future effect picks whichever is cheapest for it. There's no renderer per experience.
+
+## 7. The lifecycle (`units.js`)
+
+Everything the engine runs is a **unit**: each effect provider (`effect:snow`) and each shown experience's module (`experience:christmas`).
+
+**Its module** exports `create(context)`, which returns an instance. `context` is `{ id, config, services }`: `services` is what every unit shares (the frame budget, `services.budget`). The instance has:
+
+| | |
+| --- | --- |
+| `activate({ duration })` → promise | comes in; resolves once fully there |
+| `update(config)` | new config while it runs |
+| `pause()`, `resume()` | the tab was hidden / is shown again |
+| `deactivate({ duration })` → promise | goes out; resolves once it's gone from the screen |
+| `dispose()` | gives back everything: contexts, canvases, nodes, listeners, observers, frames, timers |
+
+Everything but `create` and `dispose` is optional.
+
+**The lifecycle:** register → load (`import()`) → initialize (`create`) → activate → pause/resume → update → deactivate → dispose.
+
+**States:** `waiting` (its delay) → `loading` → `entering` → `active` → `exiting` → gone, or `failed`.
+
+**Safety:**
+
+- **One instance per unit, ever.** Asking for a running one only updates it.
+- **Every step carries a generation number,** so interrupting any step is safe:
+  - dropped before loading, it's never fetched;
+  - dropped while loading, its module is ignored when it arrives;
+  - asked for again while leaving, it comes back without a second instance.
+- **A module that fails** to load, or throws while starting, leaves that unit `failed` and off. The rest carries on. Asking for it afresh later tries again.
+- **Hiding the tab** pauses every instance; showing it resumes them.
+
+**Transitions** (`transitions` in a definition):
+
+- **In:** decorations first, over `enter.duration`. An effect arriving with them waits `enter.effectsDelay`, then builds up over `enter.effectsDuration`: the snow starts gently and thickens.
+- **The snow becomes touchable last.** It begins to settle, and can be played with, only once it's all there.
+- **Out, in reverse:** the snow stops settling and can't be touched; a held snowball is let go where it is.
+  - Then the snowfall dies away over `exit.effectsDuration`.
+  - The decorations follow `exit.decorationsDelay` later, over `exit.duration`.
+- **The type** sets how an experience arrives while another leaves (a Manual switch, or one season giving way to the next):
+  - `fade` (the default): what arrives waits until what's leaving has gone, out and then in;
+  - `crossfade`: the two overlap;
+  - `none`: instant, with no durations and no delays.
+
+  An effect both experiences use (the snow, from Winter Wonderland to Christmas) never leaves at all. It's updated in place.
+- **Christmas:** in, 1.2 s; the snow 0.7 s later, over 4.5 s. Out, the snow over 2.6 s; the lights 2.2 s later, over 1.6 s.
+- **The page itself never changes abruptly:** no layout shift, and the wallpaper and themes are untouched.
+
+**The snow's instance** (`snowEffect.js`):
+
+- `activate` fades the snow in (`show`), then lets it settle and be touched.
+- `deactivate` reverses that (`hide`).
+- `dispose` saves the snowman and the lying snow, then gives back the WebGL context (`WEBGL_lose_context`), its canvases, listeners and timers.
+
+**Christmas's instance** (`christmas/module.js`):
+
+- It hangs the lights, in the style the user chose (`config.settings.lights`), still when nothing may move (`config.animations` false).
+- It removes them on `dispose`.
+- Nothing in the theme, appearance or accent changes.
+
+**`html[data-season]` is the engine's** (`markPage` in `engine.js`), not any module's:
+
+- It lists the experiences on the page, space-separated (`"winter-wonderland christmas"`): those shown, except one whose module failed, and those whose decorations are still leaving.
+- It's set while the engine runs, updated on every change of state, and removed when nothing is on the page and when the engine stops.
+- Style against it with `~=`: `html[data-season~="christmas"] …`, since more than one can be on.
+- `[data-iw="dock"]` is unchanged: the Dock's own marker, which Christmas's lights find the Dock by.
+
+## 8. Manual overrides
+
+- **Modes** (Settings → Seasons): **Automatic** (the calendar), **Manual** (one experience the user chose, whatever the date) and **Off**.
+- **The calendar never overrides Manual or Off.** Back on Automatic, the calendar is evaluated again at once.
+- **Preview** shows an experience now, for this session: Christmas in July. It's never saved and doesn't change the clock. It ends with **End Preview** or a reload.
+- **Each experience** can be turned off in its own card (`experiences[id].enabled`) and has its own settings, drawn from its `options` (Christmas: **Lights on the Dock**).
+- **Control Center's Seasons switch and the island's** (`dismiss()`; their labels name what they turn off: "Turn off Christmas and Winter Wonderland", or "End the preview"):
+  - A preview just ends.
+  - Otherwise, each calendar experience on today is turned off **for this occurrence only** (`snoozed[id]` = its key): this year's Christmas, not next year's.
+  - Anything the user switched on is switched off.
+  - Manual goes back to Automatic.
+- **Turning it back on** (`restore(fallback)`):
+  - Off becomes Automatic, and today's turned-off occurrences come back.
+  - If the calendar has nothing on, Winter Wonderland is switched on.
+
+## 9. Persistence (`prefs.js`)
+
+Everything is kept with iWeb's own stored prefs (`createStoredPref`): a row in iWebDB, with a localStorage copy for the first frame. Every pref is in backups (`backupService.js` imports them). No new storage layer.
+
+```
+seasonal_settings (mirror iweb:seasonal)
+  { v: 1,
+    mode: 'auto' | 'manual' | 'off',
+    manual: experience id,
+    region: 'auto' | region id,
+    animations, interactions, soundscapes, island: booleans,
+    quality: 'auto' | 'low' | 'balanced' | 'high' | 'ultra',
+    experiences: { [id]: { enabled?, on?, …its own settings } },
+    snoozed: { [id]: 'YYYY-MM-DD' } }
+```
+
+- **Every field is checked on its own.** A broken or unknown value takes its default and the rest is kept.
+  - An experience's own settings are limited to 16 simple values.
+  - An unknown experience id is kept, so a backup from a later iWeb loses nothing.
+- **Versions:**
+  - `MIGRATIONS[n]` turns version n into n + 1, so older data is brought up to date step by step.
+  - A newer version keeps what this one understands.
+  - Missing data, invalid and corrupted values, old versions and hand-edited backups are tested.
+  - **A failed write** (storage full, or iWebDB unavailable) is logged and never thrown. The setting stays in effect for the session and in its localStorage copy, and the next change writes the whole value again. This is how all of iWeb's prefs behave (`storedPref.js`).
+- **The snow's own prefs:** `winter_settings` (its settings, and Winter Wonderland's switch, as in 3.5) and `winter_world` (the snowman and the lying snow).
+  - **The snowman is never deleted** because Christmas ended. He's there the next time snow falls: next Christmas, Winter Wonderland, or a preview.
+- **Never saved:** flakes, particles, clumps or a preview. They're made again on start.
+- **Writes:**
+  - Settings are written only when the user changes one.
+  - The scene is saved at most every 2 s, and when the tab is hidden.
+- **Two settings moved** from the snow's settings to the engine's, since they apply to every experience: Quality, and Show in the Dynamic Island (`island`). On the first start a quality chosen in 3.5 carries over, and a Dynamic Island turned off in 3.5 stays off (`carriedOver` / `carryOver` in `index.js`, tested). "First start" is a stored row that's missing or still exactly the defaults: the Music island reads the seasonal settings as the page mounts, which saves the defaults before the carry-over runs, and that mustn't count as the user having set them. The old fields stay in `winter_settings`, read only for that, so a backup round-trips. Nothing carries over once the user has set them in Seasons.
+- **Themes are untouched:**
+  - Nothing here writes `data-theme`, `data-appearance`, `data-accent` or the Theme Store's prefs.
+  - Christmas adds only `data-season`, which is removed when it ends.
+
+## 10. Performance architecture
+
+- **What's in the main bundle:**
+  - the calendar, regions, schema, registries, resolver, units, clock, frame budget and engine;
+  - the experience definitions (data), the prefs, the snow's config function, `SeasonalHost`, the island and the Seasons tile with the snow's line for them.
+  - None of it touches the GPU. Phase 00.5 added 5.5 kB to the main bundle (2.4 kB gzipped): the generic island and tile, the regions' tables, day references and the budget. `astro.js` isn't imported, so it isn't in any bundle.
+- **What's fetched only while it's needed:**
+  - Christmas's module and its CSS (4.9 kB and 2.4 kB);
+  - the snow effect: the snow engine, its physics, renderer and controls (73 kB, 29 kB gzipped);
+  - Control Center's Seasons module (3.4 kB and 2.9 kB of CSS), the first time it's opened;
+  - Settings → Seasons, with Settings.
+- **Starting costs nothing:**
+  - The first evaluation is synchronous and cheap (a few date comparisons).
+  - `start()` waits until the desktop is idle.
+- **With nothing on**, the engine holds:
+  - one timer (at most one an hour), one `visibilitychange` listener and one Reduce Motion listener;
+  - no canvas, no WebGL context, no animation frame, no seat in the frame budget.
+- **One instance per effect,** one frame for all effects (`frames.js`), and nothing runs while the tab is hidden.
+- **One budget for all effects** (`budget.js`, see 6): each effect states what it needs when it's registered (its frame rate per level, how high Automatic may take it), takes a seat while it draws, and gives it back when it stops. With several running, the costliest steps down first; every change is logged and shown in Settings.
+- **Each effect owns its resources and gives them back** in `dispose`. Leaving no WebGL context behind is verified by the activation cycles (see Performance, measured).
+- **Quality** (Settings → Seasons → Performance) is shared by every effect:
+  - Automatic, Low, Balanced, High or Ultra (Ultra is kept from 3.5).
+  - Automatic starts from the screen's size and what WebGL offers, steps down when frames run long, and back up, more cautiously, when there's room.
+- **Reduce Motion** (the system's) and the Animations switch both reach every experience and effect as `animations: false`: the snow holds still and the lights stop twinkling. The engine follows the system's setting live.
+- **Interactions are pointer listeners on the window.** They act only on presses that land on the desktop itself, so the homepage's own controls never pay for them.
+- **No React state per frame.** Effects draw on their own canvases and elements; React re-renders only when the engine's state changes (an experience arrives or leaves, a day turns, a setting changes) or an effect's status does (a snowman finished).
+
+## 11. Registering a future seasonal experience: Autumn
+
+Autumn isn't in this release. These are the steps a future developer would take. **No file in the engine changes:** not `engine.js`, `resolver.js`, `units.js`, `calendar.js` or `registry.js`.
+
+**1. Write its definition** (data), in `src/libs/seasonal/experiences/autumn.js`:
+
+```js
+export const AUTUMN = {
+  id: 'autumn',
+  name: 'Autumn',
+  description: 'Leaves drift across your wallpaper through the autumn months.',
+  category: 'season',                                   // a base, priority 40
+  schedule: { type: 'season', season: 'autumn' },       // the user's own autumn: Sep–Nov in the north, Mar–May in the south
+  regions: ['north', 'south'],                          // India's calendar has no autumn: nothing, rather than the wrong season
+  phases: [{ at: 0, level: 0.5 }, { at: 14, level: 1 }, { at: -7, level: 1 }, { at: -1, level: 0.4 }],
+  effects: ['falling-leaves', 'wind'],
+  interactions: ['leaf-kicking'],
+  visual: { palette: 'amber' },
+  transitions: { enter: { type: 'fade', duration: 1000, effectsDelay: 0, effectsDuration: 5000 } },
+  island: { title: 'Autumn' },                          // on the Dynamic Island (an icon needs a glyph in icons.js)
+};
+```
+
+**2. Register its effect,** if no provider draws it yet (see 12).
+
+**3. Register the experience:** add it to `BUILT_IN_EXPERIENCES` in `experiences/index.js`. If it has decorations of its own (its own module), give its loader in `index.js`:
+
+```js
+registerExperiences(seasonalExperiences, {
+  christmas: () => import('../../components/seasonal/christmas/module.js'),
+  autumn: () => import('../../components/seasonal/autumn/module.js'), // only if it has one
+});
+```
+
+**4. What follows by itself:**
+
+- the engine turns Autumn on in the user's autumn, and off after it, every year, in either hemisphere;
+- Settings → Seasons lists it, with its switch, its status and a **Preview Autumn** button; Manual can choose it;
+- Halloween (an occasion) would compose over it.
+
+**5. Test it** the way `resolver.test.js` tests its fixtures:
+
+- **Autumn** registers with its own effect, and follows each hemisphere.
+- **Halloween** composes over it.
+- **A festival of lights** on a movable date rule resolves on its dates in India.
+
+Those fixtures are registered only in tests. iWeb ships no Autumn, so it shows nothing for it.
+
+## 12. Implementing a new atmospheric effect
+
+**1. Write the provider's module**, fetched only when an experience needs the effect. For example, `src/components/seasonal/leaves/leavesEffect.js`:
+
+```js
+import { cancelFrame, requestFrame } from '../../../libs/seasonal/frames.js';
+
+function create({ config }) {
+  let cfg = config;
+  let frame = 0;
+  let paused = false;
+  const canvas = Object.assign(document.createElement('canvas'), { className: 'leaves-layer' });
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.append(canvas);
+  const g = canvas.getContext('2d');
+
+  const tick = (time) => {
+    frame = 0;
+    // …move and draw the leaves, cfg.density of them, at cfg.quality…
+    if (!paused && cfg.animations) frame = requestFrame(tick); // ask only while something moves
+  };
+
+  return {
+    async activate({ duration }) { /* fade the canvas in over `duration` */ frame = requestFrame(tick); },
+    update(next) { cfg = next; },
+    pause() { paused = true; cancelFrame(frame); frame = 0; },
+    resume() { paused = false; if (!frame) frame = requestFrame(tick); },
+    async deactivate({ duration }) { /* fade out over `duration` */ },
+    dispose() { cancelFrame(frame); canvas.remove(); /* and every listener, observer and timer it added */ },
+  };
+}
+
+export default { create };
+```
+
+**2. Register it,** beside the snow in `src/libs/seasonal/index.js`:
+
+```js
+seasonalEffects.register({
+  id: 'leaves',
+  provides: ['falling-leaves'],
+  interactions: ['leaf-kicking'],
+  frameRates: { low: 20, balanced: 24, high: 30, ultra: 30 }, // leaves need fewer frames than snow
+  load: () => import('../../components/seasonal/leaves/leavesEffect.js'),
+  configure: ({ level, quality, animations, interactions }) => ({ density: level, quality, animations, kicking: interactions.includes('leaf-kicking') }),
+});
+```
+
+**The rules:**
+
+- **Draw in `requestFrame`, never `requestAnimationFrame`.** Stop asking when nothing moves, when `animations` is off (Reduce Motion, or the user's switch), and while paused.
+- **Own everything you create, and give all of it back in `dispose`.** That includes a WebGL context: call `WEBGL_lose_context`, don't wait for garbage collection. The engine calls `dispose` once the effect is no longer needed.
+- **No React state per frame.** Draw on your own canvas or elements. React only renders an optional `Overlay` component, which the instance can expose for controls (`SeasonalHost` renders it).
+- **`configure` is pure and returns plain data,** so it can be tested without a browser (see `snowConfig` in `winter.test.js`).
+- **Don't run a second WebGL context beside the snow's.** If an effect needs WebGL alongside it, consider drawing it in the existing provider.
+
+## 13. Defining a regional calendar (`regions.js`)
+
+A region is data: its seasons, each an `annual` range, together covering every day of the year exactly once, 29 February included. `registerRegion` checks that and throws otherwise.
+
+```js
+registerRegion({
+  id: 'tropical-wet-dry',
+  name: 'Wet and dry seasons',
+  description: 'The wet season from May to October, the dry season from November to April.',
+  seasons: [
+    { id: 'wet', name: 'Wet season', schedule: { type: 'annual', start: { month: 5, day: 1 }, end: { month: 10, day: 31 } } },
+    { id: 'dry', name: 'Dry season', schedule: { type: 'annual', start: { month: 11, day: 1 }, end: { month: 4, day: 30 } } },
+  ],
+});
+```
+
+- **Built in** (each season an `annual` range; together they cover every day once):
+
+| Region | Seasons | Where |
+| --- | --- | --- |
+| Northern Hemisphere | winter Dec–Feb, spring, summer Jun–Aug, autumn | the temperate north, and any country not listed below |
+| Southern Hemisphere | summer Dec–Feb, autumn, winter Jun–Aug, spring | Argentina, Australia, Chile, New Zealand, South Africa, Uruguay… |
+| India and South Asia | winter Dec–Feb, summer Mar–May, monsoon Jun–Sep, post-monsoon Oct–Nov | India, Pakistan, Nepal, Bhutan, Bangladesh |
+| Northern Tropics | dry Nov–Apr, wet May–Oct | Mexico, Central America and the Caribbean, West Africa, mainland South-east Asia, the Philippines |
+| Southern Tropics | wet Nov–Apr, dry May–Oct | Brazil, Indonesia, Bolivia, northern Australia, southern Africa's tropics, the South Pacific |
+| Equatorial Monsoon | north-east monsoon Dec–Feb, inter-monsoon Mar–Apr, south-west monsoon May–Sep, inter-monsoon Oct–Nov | Sri Lanka, the Maldives, Malaysia, Singapore, Brunei |
+| East Africa | dry Jan–Feb, long rains Mar–May, cool dry Jun–Sep, short rains Oct–Dec | Kenya, Uganda, Tanzania, Rwanda, Burundi, Somalia |
+
+- **These are calendar seasons, not weather.** Winter is the months a region calls winter, whatever the forecast says. The tropical regions were added because four seasons are wrong there, and wet and dry seasons are what people keep. They follow the climate's usual months; a region's actual rains vary from year to year, and the engine doesn't follow them.
+- **Holidays don't depend on the region.** Christmas is on the same dates everywhere. A region only decides which season it is, and so which seasonal experiences fit.
+- **Where the user is** comes from what they've already told iWeb, never from the browser's location, the language or the time zone (which don't say where someone is). `signals()` in `index.js` gives the engine one signal, most deliberate first:
+  1. **a city searched in the Weather widget** (its coordinates and its country);
+  2. **the Calendar's holiday country** (a country code);
+  3. **the Weather widget's own location** (from the browser or the network, when the widget found one, with its country), but never its stand-in, New York, used when it found none (`isFallbackPlace`);
+  4. otherwise, nothing: the Northern Hemisphere.
+- **A Weather place carries its country.** The lookups the Weather widget already makes return one: OpenStreetMap's search (`addressdetails=1`), BigDataCloud's reverse geocoding and ipapi.co. `weatherData.js` keeps it as `country` (ISO 3166, upper case) with the saved city and the cached forecast's place. There are no new requests. Cities saved before 3.6 have none.
+- **A place is read by its country** (`detectRegion`), so a country chosen in Calendar and a Weather city in that country agree:
+  - `COUNTRY_REGIONS` lists the countries and territories outside the temperate north by the seasons most of their people live with; any other is Northern Hemisphere.
+  - `ZONES` lists, for a few large countries, the *other* regions parts of them have. Where those parts are, the map below decides; any other answer from the map is ignored, so an outline's error near a border can't reach a country it doesn't apply to.
+
+    | Country | Its region | Parts with another |
+    | --- | --- | --- |
+    | Australia | Southern Hemisphere | the tropical north: Southern Tropics |
+    | Brazil | Southern Tropics | the south beyond São Paulo: Southern Hemisphere; north of the equator (Roraima, Amapá): Northern Tropics |
+    | China | Northern Hemisphere | Hainan and southern Yunnan: Northern Tropics |
+    | Mexico | Northern Tropics | north of the tropic: Northern Hemisphere |
+    | Peru | Southern Hemisphere (the coast) | the Andes and the Amazon: Southern Tropics |
+    | Tanzania | East Africa | south of 7°S, with one rainy season: Southern Tropics |
+    | DR Congo | Southern Tropics | the east: East Africa; north of the equator: Northern Tropics |
+    | Congo | Southern Tropics | the far north: Northern Tropics |
+    | Colombia | Northern Tropics | the Amazon south of the equator: Southern Tropics |
+    | Argentina, Botswana, Paraguay, South Africa | Southern Hemisphere | north of the Tropic of Capricorn: Southern Tropics |
+    | Madagascar, Mozambique, Namibia | Southern Tropics | south of the Tropic of Capricorn: Southern Hemisphere |
+
+  - `HOME` is where a country's own region applies, for the countries with territories elsewhere (France, the United States, the Netherlands, the UK, Australia, New Zealand, Norway, Denmark). Some lookups give a territory its country's code (Réunion as `FR`, Puerto Rico as `US`), so a place of theirs outside it goes by the map.
+- **The map** (`regionAt(latitude, longitude)`) is for a place whose country isn't known. `PLACE_RULES` draw the same lines as the countries and zones: outlines of South Asia (the Durand Line, the Himalaya with Mustang, the Chumbi valley and the McMahon line), East Africa, the Malay Peninsula and northern Borneo, Indonesia north of the equator, Ecuador north of it, coastal Peru, northern Chile and others. Then latitude decides: beyond 23.44° north or south, the temperate regions; between them, the tropics of that side.
+- **Checked against real places.** Over GeoNames' 34,304 cities of 15,000 people or more (used as test data only, not shipped), the map gives every city the same region as its country does. A test keeps a table of cities, overseas territories (with their own and their country's codes) and the border towns from the audit.
+- **Limits.**
+  - A country spanning several climates gets, by its code alone, the one most of its people live in; a city is more precise and can differ (Darwin, Monterrey). Only one signal is used at a time, so these never contradict each other at once.
+  - The map is an outline, not a survey: for a city saved without a country, a town right on a border (Goma and Gisenyi, Moyale, Pedro Juan Caballero and Ponta Porã) can land on either side. Searching the city again saves its country.
+  - The user can always choose a region instead, and Settings shows what Automatic went by and what it found, even with a region chosen ("Automatic would use India and South Asia, by your holiday country in Calendar (India)").
+
+## 14. The homepage's seasonal surfaces
+
+The greeting, the Dynamic Island, Control Center and Settings show any experience the same way. They read the engine's state and the experience's data, and each running effect adds its own part through a small registry in `src/components/seasonal/`, keyed by its provider id. No component names Christmas or Winter Wonderland, and no combination of a base and a festival is written into one.
+
+| Surface | From the experience's data | From each running effect (its part) |
+| --- | --- | --- |
+| Greeting (`Quote.jsx`) | today's `greeting`: the occasion's, else the base's | |
+| Dynamic Island (`SeasonalIsland.jsx`, `island.js`) | `island.title` and `island.icon`; today's named day; the countdown; "Preview" | `homeParts.js`: a line ('Snowing', 'Snowfall paused', 'Building a snowman') and buttons (Pause snowfall, Wave hello) |
+| Control Center: the Seasons tile (`ControlTiles.jsx`) | the experience's name and icon | `homeParts.js`: a word for the tile ('Paused') |
+| Control Center: the Seasons module (`SeasonalControlView.jsx`) | its name, its line, its soundscape (Play) | `controlParts.js`: its controls (the snow's: how hard it snows, the wind, Pause) |
+| Settings → Seasons (`SeasonsPane.jsx`) | its card: switch, status, its `options`, its soundscape | `settingsParts.js`: its settings, for every registered effect (the snow's four cards) |
+
+- **The island** shows the experience on top that has `island` data (the occasion's, else the base's) while Seasons → Show in the Dynamic Island is on, no song plays and Atmosphere isn't on it. Its line is, in order: an effect's urgent line (paused, a snowman going up), the experience's own (its day, the days until its countdown day, "Preview"), an effect's ordinary line ('Snowing'), and otherwise "On until 26 December" or "On". It waits until what's on has loaded, so the line doesn't change a moment after it appears. Its buttons: the experience's controls (Control Center's module), the effects' own, and turning it off.
+- **An experience with no effects** still gets the island, the tile, the module and its Settings card, from its data alone. `island.test.js` checks this with one.
+- **The tile and the module** are on while any experience is. Their switch says what it does ("Turn off Christmas and Winter Wonderland"; off, "Turn on Christmas", or Winter Wonderland when the calendar has nothing on). The tile keeps the id it had as Snow (`winter`), so a Control Center arrangement saved in 3.5 keeps it.
+- **A part is a hook or a component, never per-frame state.** The snow's parts read its settings and its status store, which the snow writes only when something changes (a snowman finished), never per frame.
+- **Adding an effect's parts:** write them beside the effect, and add one line to each registry it has something for. A part it doesn't have is simply absent: no empty card, no empty button.
+
+## Settings
+
+**Settings → Seasons.** **Settings → Appearance → Seasonal Experiences** shows what's on and opens it. An old link to the `winter` pane opens Seasons.
+
+| Card | Controls |
+| --- | --- |
+| Seasonal experiences | Automatic / Manual / Off, what's on now (and an occasion also on today that isn't shown), Manual's choice, Preview (one button per calendar experience) and End Preview |
+| General (every experience and effect) | Region (Automatic, naming the region it found; the hint says what it went by, and with a region chosen, what Automatic would use), Animations, Interactions, Show in the Dynamic Island, Show in Control Center, Suggest soundscapes |
+| One card per experience (from the registry) | Calendar ones (Christmas): on or off, its status, its own settings from `options` (Lights on the Dock), Play its soundscape. Ones switched on by hand (Winter Wonderland): on or off, its own settings |
+| One section per registered effect that has settings (`settingsParts.js`) | The snow's: **Snow** (while something on has snow, "For Christmas and Winter Wonderland." and what each control does; otherwise "Nothing that's on now has snow. These are for …, and take effect the next time one of them is on." and no descriptions of snow that isn't there), Snowfall, Wind, Snow settling, Depth of field, Close flakes in front, Pause; **Where Snow Settles**; **Playing in the Snow**; **Your Snow Scene** (Remove Snowman, Clear Snow, Reset) |
+| Performance | Quality: Automatic, Low, Balanced, High, Ultra, for every effect; what the frame budget is doing now (each running effect's level, the last change and why) |
+
+**Why the cards are arranged this way:**
+
+- **Global settings first, then each experience, then each effect.** A setting that applies to everything is in General; a setting of one experience is on its card; a setting of one effect is in that effect's section, which comes from its registration.
+- **The snow's controls are shared, not Christmas's own.** The spec's Christmas controls (intensity, accumulation, interactive snow, the snowman, wind, reset) are the snow's. The snow is one effect used by Christmas and Winter Wonderland, so its controls appear once.
+- **Every control works.** No card exists for a season that isn't built.
+
+## Performance, measured
+
+**Conditions:** Chrome 159 with the real GPU (Intel UHD 770, ANGLE/D3D11), headless, on an i5-13500, at 1536 × 725 and 125%. Production builds were served locally: v3.5 and v3.6 as built *before* the audit's fixes (the fixes since don't touch the drawing path). Each figure is the median of the runs shown (n). Nothing here is estimated unless it says so.
+
+**Load** (new tab, cache warm), compared with v3.5:
+
+| Condition | n | Desktop ready | Main thread, first 10 s |
+| --- | --- | --- | --- |
+| v3.5 | 5 | 160 ms | 577 ms |
+| v3.6, nothing seasonal on | 5 | 164 ms | 576 ms |
+| v3.6, Seasonal off | 5 | 163 ms | 596 ms |
+| v3.6, Christmas | 5 | 165 ms | 1270 ms (snow and lights load after the desktop: lights at 338 ms, snow at 968 ms) |
+| v3.5 / v3.6, Winter Wonderland | 3 | 161 / 163 ms | 835 / 960 ms |
+
+Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, the Christmas module) appear only with an experience on.
+
+**Running** (settled, 20 s):
+
+| Condition | n | Main thread | Layout + style | Renderer CPU | GPU process CPU |
+| --- | --- | --- | --- | --- | --- |
+| v3.5, nothing on | 3 | 1.9% | 0.01% | 4.7% | 2.8% |
+| v3.6, nothing seasonal on | 3 | 2.0% | 0.01% | 4.9% | 3.1% |
+| v3.6, Seasonal off | 3 | 1.8% | 0.00% | 4.6% | 2.8% |
+| v3.5 / v3.6, Winter Wonderland | 2 | 3.6 / 4.6% | 0.00% | 7.9 / 9.7% | 12.0 / 13.9% |
+| v3.6, Christmas | 3 | 7.9% | 2.05% | 18.8% | 34.4% |
+
+- **With nothing on, v3.6 costs what v3.5 did** (within noise).
+- **Christmas costs more than Winter Wonderland, and all of the difference is the lights' twinkle.** Measured in a separate experiment (interleaved, n = 4):
+  - Christmas: 8.7% main thread, 37.4% GPU process.
+  - Christmas with only the twinkle animation turned off: 4.8% / 17.0%.
+  - Christmas without the lights: 4.4% / 14.7%.
+  - Winter Wonderland: 4.6% / 16.0%.
+
+  The infinite CSS twinkle makes the compositor redraw the page at the display rate (about 95–100 frames a second, against the snow's 25–28). The snow's per-frame requests then make Blink restyle the 20 animated elements in every frame. Driving the twinkle from the snow's own frames with paused Web Animations measured the same as Winter Wonderland, but **it isn't in this release**: for now, the lights cost about 4 points of main thread and 20 of the GPU process while Christmas is on. Lights on the Dock → Off, Seasons → Animations off, or Reduce Motion removes it (the twinkle stops; measured above as "twinkle off").
+- **Frames:** about 98–99 fps with the snow running. The longest frame in a 10 s probe was 60 ms with Christmas and 110 ms with Winter Wonderland (the snow occasionally stalls for about 0.5 s; its cause wasn't investigated).
+
+**On and off, 30 times** (Preview Christmas, then End Preview) and **20 mode changes** (Automatic, then Off):
+
+- One WebGL context live throughout. No snow canvas or light string left after Off. Listeners flat (622 → 627, a one-time rise). Heap 6.5 → 7.9 MB after 30 (it rises over the first cycles, then stops).
+- **DOM nodes** rose by about 8 per cycle in that run. That is **the benchmark harness, not iWeb.** Its wait returned the snow's canvas element, and Playwright keeps every returned element alive for the page's lifetime: the disposed sky canvas plus its 7 attribute nodes, 8 in all. Heap snapshots show the retained nodes held only by Playwright's handles. With a wait that returns a boolean: 0 nodes per cycle (n = 4), 2348 nodes from cycle 5 to cycle 30, on a blank page as well as in iWeb.
+- No console errors.
+
+**Not measured:** the frame hitches beyond the probe above, and a side-by-side snow comparison of v3.5 and v3.6 under load (the experiments were cut short). Nothing from them is claimed here.
+
+
+## Testing
+
+**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 15 files, 236 tests, with no browser:
+
+| File | Covers |
+| --- | --- |
+| `calendar.test.js` (31) | Christmas on the 15th, 24th and 25th; off on the 14th and after the 26th; next year; ranges across the new year; leap years and 29 February; time zones (the same instant on different dates); local midnight; Easter and nth weekdays; day references (`'MM-DD'` in either year, offsets, `'main±N'`); date rules' kind, accuracy and years (none outside them), tables; phases; invalid schedules |
+| `astro.test.js` (15) | new and full moons, solstices and equinoxes against published instants; ΔT; the ranges refused; Lunar New Year 2020–2033; the gap between an astronomical instant and the Indian holidays' published dates |
+| `regions.test.js` (11) | the seven calendars cover the year once; a new region; invalid regions; countries; places, including the tropics' exceptions; 49 countries against a city in each; detection never from nothing |
+| `registry.test.js` (14) | validation errors listed together; code and unknown fields refused; defaults; named days, the island and options checked against the schedule; duplicates; effect providers, one per effect, and what they need from the budget; `plan` skipping unknown effects |
+| `resolver.test.js` (19) | nothing on; Christmas only; overlapping experiences and priority; base with occasion; `replace`; Manual; Off; preview; turned off for this occurrence; regions; the extensibility fixtures (Autumn with its own effect in both hemispheres, Halloween over Autumn, a festival of lights on a movable rule in India) |
+| `composition.test.js` (14) | with experiences made up for it: countdowns and greetings across the new year and in a leap year; the user's midnight; a movable festival's countdown across the new year; a base and an occasion together; overlapping occasions; options reaching the module; services; `html[data-season]` through arrival, leaving, a failure and stop; Reduce Motion |
+| `units.test.js` (12) | first start; leaving; asked again while leaving; dropped while waiting or loading; a failed load or start; pause and resume; dispose; one instance only |
+| `budget.test.js` (9) | one effect: the snow's own manager, frame for frame, over 12,000 frame times; several: the costliest steps down first, and says so; a chosen quality never lowered; the ceiling; each effect's frame rates; leaving |
+| `frames.test.js` (5) | one browser frame for every effect; withdrawing the request; a failing callback; each effect's cost; an idle effect costing nothing |
+| `clock.test.js` (4) | the midnight check, a time zone change, the tab shown again, stop |
+| `prefs.test.js` (12) | defaults; a reload; the first frame before iWebDB answers; invalid and corrupted values, field by field; a hand-edited backup; versions; per-experience overrides; a failed write; backups; what carries over from 3.5 |
+| `engine.test.js` (21) | nothing loaded before start, and only one daily timer on an ordinary day; Christmas Eve (lights first, then the snow); day-by-day updates without restarts; arriving at midnight and leaving after the 26th; Christmas over Winter Wonderland (one snow); Manual; preview in July; turning off mid-Christmas; many quick on/offs leaving one of each, or none; dismiss and restore; the snow following its settings; a hidden tab; transition types; a failed module; stop giving everything back; the region, chosen or detected |
+| `homepage.test.js` (8) | iWeb's own engine: what's registered, the greeting, the island's data, which effects are running and who uses them, the Settings status words |
+| `island.test.js` (9) | the island for an experience with no effects; its named day; waiting while loading; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon |
+| `winter.test.js` (52) | the snow's own: its config, physics, quality profiles and prefs ([WINTER.md](WINTER.md)) |
+
+**In the browser** (Playwright on Chrome with the real GPU, at 1536 × 725 and 125%; not in the repo). These were checked:
+
+- Christmas Eve: snow, the lights and the greeting; the island collapsed, hovered and expanded; the Seasons tile and module; Settings → Seasons.
+- Winter Wonderland in July; snowfall paused; the island turned off; Seasonal experiences off; Lights on the Dock set to Warm White, Off and Colourful from Settings.
+- Every date from the 14th to the 27th, and a year later; three time zones at one instant; midnight on the 26th, on a running clock; a preview in July; the snowman kept across a reload and after Christmas; themes untouched.
+- The benchmarks: see Performance, measured, above.

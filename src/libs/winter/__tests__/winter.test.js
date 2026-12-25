@@ -7,6 +7,7 @@ import { R_MAX, STEP, createWorld } from '../physics.js';
 import { createPerformanceManager, initialProfile, canvasDpr } from '../quality.js';
 import { createWind } from '../wind.js';
 import { STRIDE, flakeAt, groundBytes, makeFlakes } from '../snowfall.js';
+import { SNOW_EFFECTS, SNOW_INTERACTIONS, snowConfig } from '../effectConfig.js';
 
 const VW = 1440;
 const VH = 900;
@@ -598,5 +599,48 @@ describe('falling snow', () => {
     const at = flakeAt(f, 0, u, [0, 0, 0, 0, 0]).slice();
     const pushed = flakeAt(f, 0, { ...u, pointer: [at[0] + 20, at[1], 1] }, [0, 0, 0, 0, 0]);
     expect(pushed[0]).toBeLessThan(at[0] - 5); // pushed away from the pointer on its right
+  });
+});
+
+describe('the snow as a seasonal effect', () => {
+  const ALL = ['snow-parting', 'cursor-wind', 'snow-brushing', 'snowball-rolling', 'snowman-building', 'snowball-throwing'];
+
+  it('gives the engine what the experiences ask for', () => {
+    const c = snowConfig({ effects: SNOW_EFFECTS, interactions: ALL, visual: { snowman: { hat: 'santa' } }, level: 1, quality: 'low', settings: { intensity: 'heavy', quality: 'ultra' } });
+    expect(c.settings).toEqual({ intensity: 'heavy', quality: 'low' }); // the Seasonal Engine's quality, for every effect
+    expect(c).toMatchObject({ accumulate: true, density: 1, look: { hat: 'santa' }, animations: true });
+    expect(Object.values(c.allow).every(Boolean)).toBe(true);
+  });
+
+  it('thickens with the experience’s level, and settles only when asked', () => {
+    expect(snowConfig({ effects: ['snowfall'], level: 0.4 }).density).toBeCloseTo(0.73);
+    expect(snowConfig({ effects: ['snowfall'], level: 0.4 }).accumulate).toBe(false);
+    expect(snowConfig({ effects: ['snow-accumulation'] }).density).toBe(0); // lying snow, none falling
+    expect(snowConfig({ effects: ['snowfall'], level: NaN }).density).toBe(1);
+  });
+
+  it('offers only the interactions that are on', () => {
+    const c = snowConfig({ effects: SNOW_EFFECTS, interactions: ['snowball-rolling', 'cursor-wind'] });
+    expect(c.allow).toEqual({ parting: false, wind: true, brushing: false, rolling: true, snowman: false, throwing: false });
+    expect(Object.values(snowConfig({ effects: SNOW_EFFECTS }).allow).some(Boolean)).toBe(false);
+    expect(SNOW_INTERACTIONS).toEqual(ALL);
+  });
+
+  it('can hold still', () => {
+    expect(snowConfig({ effects: SNOW_EFFECTS, animations: false }).animations).toBe(false);
+  });
+});
+
+describe('quality: Automatic or chosen', () => {
+  it('stops adapting once a quality is chosen, and starts again on Automatic', () => {
+    const perf = createPerformanceManager({ profile: 'balanced', auto: true });
+    expect(perf.auto).toBe(true);
+    perf.setAuto(false);
+    for (let i = 0; i < 500; i += 1) expect(perf.sample(200)).toBeNull(); // slow frames, but it was chosen
+    expect(perf.profile).toBe('balanced');
+    perf.setAuto(true);
+    let change = null;
+    for (let i = 0; i < 500 && !change; i += 1) change = perf.sample(200);
+    expect(change).toBe('down');
   });
 });

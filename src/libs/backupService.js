@@ -13,6 +13,8 @@ import './appearance/accent';
 import './dock/dockPrefs';
 import './theme/engine';
 import './theme/sounds';
+import './winter/prefs';
+import './seasonal/prefs';
 import { announceReload } from './notes/notesStore';
 
 // Generic Promise-based IndexedDB helpers for notes DB

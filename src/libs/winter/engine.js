@@ -1,6 +1,6 @@
-// Winter Wonderland's engine: loaded only when it's turned on, and given back entirely when
-// it's turned off (dispose: the loop, listeners, observers and timers stop; the WebGL context
-// is released; the canvases and cached sprites go).
+// The snow's engine (Winter Wonderland's and Christmas's): loaded only while an experience that's
+// on asks for snow, and given back entirely when none does (dispose: the loop, listeners,
+// observers and timers stop; the WebGL context is released; the canvases and cached sprites go).
 //
 // Layers (all ignore the pointer; input comes from window listeners that act only on the empty
 // desktop, interactions.js):
@@ -12,11 +12,26 @@
 //   .winter-front  z 1006  snow on top of the Dock and widgets, and a few close flakes: above
 //                          them, below windows, panels and menus
 //
-// One requestAnimationFrame loop, running only while something needs it. The snow is drawn at
+// One frame loop, running only while something needs it. The snow is drawn at
 // the profile's frame rate (30 fps by default); the physics steps at a fixed 1/120 s,
 // interpolated when drawn, and only while something moves; the play layer is drawn only when
 // something on it changed. A hidden tab stops everything, and resuming carries on from where
-// it was.
+// it was. Frames come from the Seasonal Engine's shared frame (libs/seasonal/frames.js), and
+// quality from its shared frame budget (libs/seasonal/budget.js: opts.budget), when it runs as
+// the Seasonal Engine's snow; on its own it keeps its own performance manager (quality.js).
+//
+// The snow is an effect of the Seasonal Engine (components/winter/snowEffect.js drives it):
+//   show(ms) / hide(ms)   the snow arriving or leaving: the snowfall builds up (or dies away)
+//                         flake by flake, and the lying snow, the snowballs and the Dock's drifts
+//                         fade in (or out)
+//   setDensity(d)         how much of the snowfall falls (a holiday starts gently, then thickens)
+//   setInteractive(on)    whether it can be touched at all (not while arriving or leaving);
+//                         turned off, a held snowball is let go safely
+//   setAllow({ … })       which interactions the experiences that are on offer
+//   setAccumulate(on)     whether snow settles (only once the scene is fully there)
+//   setLook(look)         the experience's touches (Christmas: a Santa hat)
+//   setStill(on)          everything holds still (Seasonal animations off), like Reduce Motion
+//   suspend() / resume()  nothing runs at all, then carries on
 
 import { createGLSnow, createCanvasSnow, groundBytes, makeFlakes } from './snowfall.js';
 import { createWorld, SIZES } from './physics.js';
@@ -28,7 +43,8 @@ import { MAX_FLAKES, PLAY_FPS, PROFILES, canvasDpr, createPerformanceManager, in
 import { drawPlay, releaseSprites } from './draw.js';
 import { createLedges, drawFront, releaseFrontSprites } from './front.js';
 import { attachInteractions } from './interactions.js';
-import { EMPTY_DRESS, WINTER_COMMAND, WORLD_VERSION, loadWorld, worldPref } from './prefs.js';
+import { DRESS_KEYS, EMPTY_DRESS, WINTER_COMMAND, WORLD_VERSION, loadWorld, worldPref } from './prefs.js';
+import { cancelFrame, requestFrame } from '../seasonal/frames.js';
 import { resetWinterStatus, setWinterController, setWinterStatus } from './status.js';
 import { currentWallpaperUrl, onWallpaperChange } from '../wallpaper/wallpaperRenderer.js';
 
@@ -44,6 +60,8 @@ const SCENE_T = 7;
 const GROUND_T = 12;
 const DRIFT_T = 26;
 const NEUTRAL = { level: 0.8, tint: [0.92, 0.95, 1], sun: null, mean: 0.4 };
+// What a snowman puts on by himself when his head goes on (an experience's look can say more).
+const AUTO_DRESS = ['eyes', 'nose', 'mouth', 'arms'];
 
 const reducedMotionQuery = () => window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const smooth = (a, b, x) => {
@@ -51,7 +69,7 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-function layer(className, z) {
+function makeLayer(className, z) {
   const c = document.createElement('canvas');
   c.className = `winter-layer ${className}`;
   c.setAttribute('aria-hidden', 'true');
@@ -60,10 +78,46 @@ function layer(className, z) {
   return c;
 }
 
-export function startWinter(initial) {
+/**
+ * Starts the snow. A start that fails part-way (a GPU in a bad state, say) gives back what it
+ * had taken before the error reaches the caller: its listeners, its seat in the frame budget (so
+ * the next start can have one), its renderer and its canvases.
+ */
+export function startWinter(initial, opts = {}) {
+  const taken = { cleanups: [], canvases: new Set(), renderer: null, controller: false };
+  try {
+    return runWinter(initial, opts, taken);
+  } catch (err) {
+    for (const fn of taken.cleanups.splice(0)) {
+      try {
+        fn();
+      } catch {
+        // Give back the rest.
+      }
+    }
+    try {
+      taken.renderer?.dispose();
+    } catch {
+      // It's what failed, perhaps.
+    }
+    for (const c of taken.canvases) c.remove();
+    if (taken.controller) {
+      setWinterController(null);
+      resetWinterStatus();
+    }
+    throw err;
+  }
+}
+
+function runWinter(initial, opts, taken) {
   let settings = initial;
   let disposed = false;
-  const cleanups = [];
+  const cleanups = taken.cleanups;
+  const layer = (className, z) => {
+    const c = makeLayer(className, z);
+    taken.canvases.add(c);
+    return c;
+  };
   const on = (target, type, fn, opts) => {
     target.addEventListener(type, fn, opts);
     cleanups.push(() => target.removeEventListener(type, fn, opts));
@@ -97,7 +151,9 @@ export function startWinter(initial) {
     const old = sky.canvas;
     const fresh = layer('winter-sky', 1);
     old.replaceWith(fresh);
+    taken.canvases.delete(old);
     renderer = createCanvasSnow(fresh, flakes);
+    taken.renderer = renderer;
     sky.canvas = fresh;
     resizeLayers();
     renderer.setScene(scene);
@@ -107,13 +163,13 @@ export function startWinter(initial) {
   }
   const sky = { canvas: skyCanvas };
   if (!renderer) renderer = createCanvasSnow(skyCanvas, flakes);
+  taken.renderer = renderer;
 
   const auto = settings.quality === 'auto';
-  const perf = createPerformanceManager({
-    profile: auto ? initialProfile({ width: vw, height: vh, dpr: screenDpr(), webgl: renderer.kind === 'webgl', maxTexture: renderer.maxTexture }) : settings.quality,
-    auto,
-    ceiling: 'high',
-  });
+  const startProfile = auto ? initialProfile({ width: vw, height: vh, dpr: screenDpr(), webgl: renderer.kind === 'webgl', maxTexture: renderer.maxTexture }) : settings.quality;
+  const perf = opts.budget ? opts.budget.join('snow', { profile: startProfile, auto }) : createPerformanceManager({ profile: startProfile, auto });
+  cleanups.push(() => perf.leave?.());
+  let appliedProfile = perf.profile; // the budget may lower it when another effect's frames run long
 
   let dprSky = 1;
   let dprPlay = 1;
@@ -142,12 +198,9 @@ export function startWinter(initial) {
     world.setSpace({ vw, vh, scale, terrain, pack, maxDepth: maxDepth() });
   };
   applySpace();
-  const applyOpts = () => {
-    world.opts.rolling = settings.rolling;
-    world.opts.snowman = settings.snowman;
-    world.opts.throwing = settings.throwing;
-  };
-  applyOpts();
+  // What may be played with: the user's switches, and what the experiences on offer.
+  const playable = () => ({ rolling: settings.rolling && allow.rolling, snowman: settings.snowman && allow.snowman, throwing: settings.throwing && allow.throwing });
+  const applyOpts = () => Object.assign(world.opts, playable());
 
   // The scene's light, for everything drawn on the 2D layers.
   let light = null;
@@ -180,6 +233,25 @@ export function startWinter(initial) {
     fgState[i * 5 + 4] = Math.random() * 6.28;
   }
 
+  // ── What the Seasonal Engine controls (see the methods at the end) ──
+  let presence = opts.presence ?? 1; // how much of the snow is here: 0 none, 1 all of it
+  let presenceTo = presence;
+  let presenceRate = 1; // per second
+  let presenceTimer = 0;
+  const presenceWaits = [];
+  let density = opts.density ?? 1; // how much of the snowfall falls
+  let densityTo = density;
+  let interactive = opts.interactive ?? true;
+  let accumulate = opts.accumulate ?? true;
+  let allow = { parting: true, wind: true, brushing: true, rolling: true, snowman: true, throwing: true, ...opts.allow };
+  let look = opts.look ?? null;
+  let forcedStill = Boolean(opts.still);
+  let suspended = false;
+  const layers = () => [sky.canvas, playCanvas, frontCanvas];
+  if (presence < 1) for (const c of layers()) c.style.opacity = '0';
+  const allowed = (kind) => interactive && allow[kind];
+  applyOpts();
+
   // ── State of the loop ──
   let raf = 0;
   let last = 0;
@@ -194,7 +266,8 @@ export function startWinter(initial) {
   let lastGroundUpload = 0;
   let lastPlay = 0;
   let digging = false;
-  let reduced = Boolean(reducedMotionQuery()?.matches);
+  let mqReduced = Boolean(reducedMotionQuery()?.matches);
+  let reduced = mqReduced || forcedStill;
   let staticDrawn = false;
   const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, push: 0, moved: 0, t: 0 };
   const groundBuf = new Uint8Array(N * 4);
@@ -217,14 +290,15 @@ export function startWinter(initial) {
       wind: skyRunning() ? wind.value : 0,
       turb: (0.55 + (settings.wind / 100) * 0.9) * (settings.intensity === 'blizzard' ? 1.3 : 1),
       scale,
-      pointer: [pointer.x, pointer.y, settings.interactiveSnow ? pointer.push : 0],
+      pointer: [pointer.x, pointer.y, settings.interactiveSnow && allowed('parting') ? pointer.push : 0],
       pvel: [pointer.vx, pointer.vy],
       haze: settings.depth / 100,
+      presence: presence * density,
       count: Math.round(PROFILES[perf.profile].flakes * COUNT[settings.intensity]),
       thick: settings.sceneSnow ? SCENE_T * scale * smooth(0.02, 0.6, cov) : 0,
       thickGround: thickGround(),
       mode: drift() ? 1 : 0,
-      veil: VEIL[settings.intensity] * (settings.paused ? 0.5 : 1),
+      veil: VEIL[settings.intensity] * (settings.paused ? 0.5 : 1) * presence,
       tint: scene.light.tint,
       level: scene.light.level,
     };
@@ -237,6 +311,7 @@ export function startWinter(initial) {
   function stepForeground(dt) {
     const n = fgCount();
     const w = wind.value * 1.8;
+    const here = presence * density * 1.1;
     for (let i = 0; i < n; i += 1) {
       const o = i * 5;
       fgState[o + 4] += dt * 1.1;
@@ -250,7 +325,7 @@ export function startWinter(initial) {
       else if (fgState[o] > vw + 50) fgState[o] -= vw + 100;
       let x = fgState[o];
       let y = fgState[o + 1];
-      if (settings.interactiveSnow && pointer.push > 0.02) {
+      if (settings.interactiveSnow && allowed('parting') && pointer.push > 0.02) {
         const dx = x - pointer.x;
         const dy = y - pointer.y;
         const dist = Math.hypot(dx, dy);
@@ -264,7 +339,9 @@ export function startWinter(initial) {
       fgOut[i * 4] = x;
       fgOut[i * 4 + 1] = y;
       fgOut[i * 4 + 2] = fgState[o + 2];
-      fgOut[i * 4 + 3] = 0.3 + 0.14 * Math.sin(fgState[o + 4] * 0.7 + i);
+      // Arriving or leaving, the close flakes come and go one by one, as the rest do.
+      const t0 = (i + 0.5) / n;
+      fgOut[i * 4 + 3] = (0.3 + 0.14 * Math.sin(fgState[o + 4] * 0.7 + i)) * smooth(t0 - 0.05, t0 + 0.15, here);
     }
   }
 
@@ -310,6 +387,26 @@ export function startWinter(initial) {
     let keep = false;
     let drawSky = false;
 
+    // Arriving or leaving (presence), and how much of the snowfall falls (density): eased.
+    let fading = false;
+    if (presence !== presenceTo) {
+      const step = presenceRate * Math.max(dt, 1 / 120);
+      presence = presenceTo > presence ? Math.min(presenceTo, presence + step) : Math.max(presenceTo, presence - step);
+      if (presence === presenceTo) settlePresence();
+      fading = true;
+    }
+    if (density !== densityTo) {
+      const step = 0.25 * Math.max(dt, 1 / 120);
+      density = densityTo > density ? Math.min(densityTo, density + step) : Math.max(densityTo, density - step);
+      fading = true;
+    }
+    if (fading) {
+      keep = true;
+      drawSky = true;
+      if (fgCount()) frontDirty = true;
+      if (!skyRunning()) stepForeground(0);
+    }
+
     // The snow, at the profile's rate.
     if (skyRunning()) {
       keep = true;
@@ -317,7 +414,8 @@ export function startWinter(initial) {
       if (!lastSky || now - lastSky >= interval - 1.5) {
         const sdt = lastSky ? Math.min(0.1, (now - lastSky) / 1000) : 0;
         const change = perf.sample(lastSky ? now - lastSky : 0);
-        if (change) {
+        if (change || perf.profile !== appliedProfile) {
+          appliedProfile = perf.profile;
           resizeLayers();
           setWinterStatus({ quality: perf.profile });
         }
@@ -327,7 +425,7 @@ export function startWinter(initial) {
         fall += sdt * speedMul;
         // The pointer's breeze fades when it stops.
         pointer.push *= Math.exp(-sdt / 0.35);
-        if (settings.cursorWind && now - pointer.t < 120) wind.stir(pointer.vx, scale);
+        if (settings.cursorWind && allowed('wind') && now - pointer.t < 120) wind.stir(pointer.vx, scale);
         wind.step(sdt, settings.wind / 100, settings.intensity, scale);
         world.setWind(wind.value);
         stepForeground(sdt);
@@ -336,14 +434,14 @@ export function startWinter(initial) {
         // The snowman's scarf and arms move with the wind.
         if (world.balls.length) playDirty = true;
         // The pointer sweeping low over the snow blows a little off it.
-        if (settings.cursorWind && now - pointer.t < 80 && Math.abs(pointer.vx) > 700 * scale) {
+        if (settings.cursorWind && allowed('wind') && now - pointer.t < 80 && Math.abs(pointer.vx) > 700 * scale) {
           const sy = world.surface(pointer.x);
           if (Math.abs(pointer.y - sy) < 40 * scale && pack.at(pointer.x, vw) > 0.05) world.blow(pointer.x, sy, pointer.vx, 2);
         }
         // Snow settles: on the ground, on the wallpaper's shapes, on the Dock and widgets.
         growAcc += sdt;
         if (growAcc >= 0.25) {
-          if (settings.accumulation > 0) {
+          if (settings.accumulation > 0 && accumulate) {
             const step = vw / (N - 1);
             pack.grow(growAcc, settings.intensity, settings.accumulation / 50, Math.max(-1, Math.min(1, wind.value / (80 * scale))), (i) => terrain.slope(i * step));
             if (pack.dirty) world.resettle();
@@ -380,10 +478,12 @@ export function startWinter(initial) {
     if (events.length) {
       // A head on a snowman (two balls are enough): he comes alive with coal eyes, a carrot
       // nose and a smile, and stick arms once he has a middle; unless he's already dressed.
-      // The scarf and hat are the user's to add.
+      // The scarf and hat are the user's to add (an experience's look may add them: at
+      // Christmas he gets a Santa hat).
       if (events.some((e) => e.type === 'stacked') && world.snowman()) {
         const d = world.dress;
-        if (!d.eyes && !d.nose && !d.mouth && !d.arms) world.setDress({ eyes: true, nose: true, mouth: true, arms: true });
+        const list = Array.isArray(look?.dress) && look.dress.length ? look.dress : AUTO_DRESS;
+        if (!d.eyes && !d.nose && !d.mouth && !d.arms) world.setDress(Object.fromEntries(list.filter((k) => DRESS_KEYS.includes(k)).map((k) => [k, true])));
       }
       publish();
       saveSoon();
@@ -409,7 +509,7 @@ export function startWinter(initial) {
       lastPlay = now;
       drawPlay(playCtx, world, {
         vw, vh, dpr: dprPlay, alpha, time, wind: wind.value, scale, light,
-        aim: input.aim, showDress: settings.snowman,
+        aim: input.aim, showDress: settings.snowman, look,
         // The drift's own colour (snowfall.js), or the scene's snow on the wallpaper's ground.
         groundSnow: drift() ? light.tint.map((c) => c * (0.62 + 0.36 * light.level)) : light.snow,
       });
@@ -422,14 +522,53 @@ export function startWinter(initial) {
       frontDirty = false;
     }
 
-    if (keep && !document.hidden) raf = requestAnimationFrame(frame);
+    if (keep && !document.hidden && !suspended) raf = requestFrame(frame, 'snow');
     else last = 0;
   }
 
   function wakeLoop() {
-    if (disposed || raf || document.hidden) return;
+    if (disposed || raf || document.hidden || suspended) return;
     staticDrawn = false;
-    raf = requestAnimationFrame(frame);
+    raf = requestFrame(frame, 'snow');
+  }
+
+  // ── Arriving and leaving ──
+  function settlePresence() {
+    clearTimeout(presenceTimer);
+    presenceTimer = 0;
+    for (const resolve of presenceWaits.splice(0)) resolve();
+  }
+  function setPresence(target, ms) {
+    settlePresence(); // whoever waited for the last change carries on
+    presenceTo = target;
+    if (reduced || !(ms > 0)) presence = target;
+    else presenceRate = Math.max(0.05, Math.abs(target - presence) / (ms / 1000));
+    // The layers fade too (the lying snow, the snowballs, the Dock's drifts): coming in, at
+    // once; going out, at the end, once the snowfall has mostly stopped.
+    const fade = Math.round(Math.min(ms, 1400));
+    for (const c of layers()) c.style.transition = reduced || !(ms > 0) ? 'none' : `opacity ${fade}ms ease ${target > 0 ? 0 : Math.max(0, ms - fade)}ms`;
+    requestFrame(() => {
+      if (disposed) return;
+      // Read first, so a layer added this frame fades from where it starts (0) and doesn't jump.
+      for (const c of layers()) void getComputedStyle(c).opacity;
+      for (const c of layers()) c.style.opacity = target > 0 ? '' : '0';
+    }, 'snow');
+    staticDrawn = false;
+    wakeLoop();
+    return new Promise((resolve) => {
+      if (presence === presenceTo) {
+        resolve();
+        return;
+      }
+      presenceWaits.push(resolve);
+      // There or gone by then, whatever happens to the frames (a hidden tab draws none).
+      presenceTimer = setTimeout(() => {
+        presence = presenceTo;
+        settlePresence();
+        staticDrawn = false;
+        wakeLoop();
+      }, ms + 2000);
+    });
   }
 
   // ── The Dock and widgets: where they are, now and then; touching one shakes its snow off ──
@@ -448,17 +587,17 @@ export function startWinter(initial) {
   cleanups.push(() => clearInterval(ledgeTimer));
   let touchFrame = 0;
   on(window, 'pointermove', (e) => {
-    if (!settings.widgetSnow || touchFrame) return;
+    if (!settings.widgetSnow || !allowed('brushing') || touchFrame) return;
     const { clientX: x, clientY: y, movementX } = e;
-    touchFrame = requestAnimationFrame(() => {
+    touchFrame = requestFrame(() => {
       touchFrame = 0;
       if (ledges.touch(x, y, (movementX || 0) * 60, scale)) {
         frontDirty = true;
         wakeLoop();
       }
-    });
+    }, 'snow');
   }, { passive: true });
-  cleanups.push(() => cancelAnimationFrame(touchFrame));
+  cleanups.push(() => cancelFrame(touchFrame));
 
   // ── The wallpaper: where snow settles, its light, its ground ──
   let analysisSeq = 0;
@@ -508,7 +647,7 @@ export function startWinter(initial) {
   // ── Visibility: a hidden tab does nothing; coming back carries on without a jump ──
   on(document, 'visibilitychange', () => {
     if (document.hidden) {
-      if (raf) cancelAnimationFrame(raf);
+      if (raf) cancelFrame(raf);
       raf = 0;
       last = 0;
       lastSky = 0;
@@ -524,7 +663,8 @@ export function startWinter(initial) {
   const mq = reducedMotionQuery();
   if (mq) {
     const onMq = () => {
-      reduced = mq.matches;
+      mqReduced = mq.matches;
+      reduced = mqReduced || forcedStill;
       publish();
       wakeLoop();
     };
@@ -536,7 +676,8 @@ export function startWinter(initial) {
   const input = attachInteractions({
     world,
     pointer,
-    settings: () => settings,
+    settings: () => ({ ...settings, ...playable() }),
+    enabled: () => interactive && !suspended && !disposed,
     scale: () => scale,
     onChange: () => {
       playDirty = true;
@@ -564,6 +705,7 @@ export function startWinter(initial) {
   });
 
   // ── What the desktop's accessories row and the island can do ──
+  taken.controller = true;
   setWinterController({
     setDress(key, value) {
       world.setDress({ [key]: value });
@@ -615,7 +757,9 @@ export function startWinter(initial) {
         renderer.setFlakes(flakes);
       }
       if (next.quality !== prev.quality) {
+        perf.setAuto(next.quality === 'auto');
         perf.set(next.quality === 'auto' ? perf.profile : next.quality);
+        appliedProfile = perf.profile;
         resizeLayers();
       }
       if (next.terrain !== prev.terrain) rebuildTerrain();
@@ -630,10 +774,16 @@ export function startWinter(initial) {
     },
     dispose() {
       if (disposed) return;
-      save();
+      try {
+        save();
+      } catch (err) {
+        // Whatever couldn't be saved, everything else is still given back.
+        console.warn('[winter] Couldn’t save the snow scene:', err);
+      }
       disposed = true;
-      if (raf) cancelAnimationFrame(raf);
+      if (raf) cancelFrame(raf);
       raf = 0;
+      settlePresence();
       for (const fn of cleanups.splice(0)) fn();
       renderer.dispose();
       for (const c of [sky.canvas, playCanvas, frontCanvas]) {
@@ -648,7 +798,71 @@ export function startWinter(initial) {
     },
     // For tests and diagnostics.
     get stats() {
-      return { profile: perf.profile, renderer: renderer.kind, average: perf.average, running: Boolean(raf), balls: world.balls.length, stage: world.stage(), coverage: pack.coverage, drift: drift(), ledges: ledges.list.map((l) => ({ amount: l.amount, visible: l.visible, dock: l.dock })) };
+      return {
+        profile: perf.profile, renderer: renderer.kind, average: perf.average, running: Boolean(raf), balls: world.balls.length, stage: world.stage(),
+        coverage: pack.coverage, drift: drift(), presence, density, interactive, accumulate, still: reduced, suspended,
+        ledges: ledges.list.map((l) => ({ amount: l.amount, visible: l.visible, dock: l.dock })),
+      };
+    },
+    /** The snow arrives over `ms`; resolves once it's all here. */
+    show: (ms = 0) => setPresence(1, ms),
+    /** The snow leaves over `ms`; resolves once it's gone (dispose gives everything back). */
+    hide: (ms = 0) => setPresence(0, ms),
+    setDensity(d) {
+      densityTo = Math.min(1, Math.max(0, Number.isFinite(d) ? d : 1));
+      if (reduced) density = densityTo;
+      staticDrawn = false;
+      wakeLoop();
+    },
+    setInteractive(on) {
+      interactive = Boolean(on);
+      if (!interactive) {
+        input.cancel(); // a held snowball is let go where it is; an aim is dropped
+        pointer.push = 0;
+      }
+      playDirty = true;
+      wakeLoop();
+    },
+    setAllow(next) {
+      allow = { ...allow, ...next };
+      applyOpts();
+      if (!allow.rolling && !allow.snowman && !allow.throwing) input.cancel();
+      if (!allow.parting) pointer.push = 0;
+      wakeLoop();
+    },
+    setAccumulate(on) {
+      accumulate = Boolean(on);
+    },
+    setLook(next) {
+      if (JSON.stringify(next ?? null) === JSON.stringify(look)) return;
+      look = next ?? null;
+      playDirty = true;
+      wakeLoop();
+    },
+    setStill(on) {
+      if (forcedStill === Boolean(on)) return;
+      forcedStill = Boolean(on);
+      reduced = mqReduced || forcedStill;
+      if (reduced) {
+        presence = presenceTo;
+        density = densityTo;
+        settlePresence();
+      }
+      staticDrawn = false;
+      publish();
+      wakeLoop();
+    },
+    suspend() {
+      suspended = true;
+      if (raf) cancelFrame(raf);
+      raf = 0;
+      last = 0;
+      lastSky = 0;
+    },
+    resume() {
+      if (!suspended) return;
+      suspended = false;
+      wakeLoop();
     },
     world,
     scene: () => scene,

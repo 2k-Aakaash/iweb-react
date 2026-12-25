@@ -38,6 +38,17 @@ describe('saved city', () => {
     saveCity(null);
     expect(savedCity()).toBeNull();
   });
+  it('keeps the city’s country when the lookup gave one', () => {
+    saveCity({ lat: -12.46, lon: 130.84, name: 'Darwin', country: 'au' });
+    expect(savedCity()).toEqual({ lat: -12.46, lon: 130.84, name: 'Darwin', country: 'AU' });
+    saveCity({ lat: 13.08, lon: 80.27, name: 'Chennai', country: 'India' });
+    expect(savedCity()).toEqual({ lat: 13.08, lon: 80.27, name: 'Chennai' });
+    // A city saved before 3.6 has none.
+    localStorage.setItem('weatherLocation', '{"lat":13.08,"lon":80.27,"name":"Chennai"}');
+    expect(savedCity()).toEqual({ lat: 13.08, lon: 80.27, name: 'Chennai' });
+    localStorage.setItem('weatherLocation', '{"lat":13.08,"lon":80.27,"name":"Chennai","country":7}');
+    expect(savedCity()).toEqual({ lat: 13.08, lon: 80.27, name: 'Chennai' });
+  });
   it('ignores a broken saved value', () => {
     localStorage.setItem('weatherLocation', '{"lat":"x"}');
     expect(savedCity()).toBeNull();

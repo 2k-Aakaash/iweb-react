@@ -1,0 +1,161 @@
+/* Christmas (libs/seasonal/experiences/christmas.js): the lights along the top of the Dock
+   (components/seasonal/christmas/lights.js). Loaded only while Christmas is on.
+
+   The string sits above the Dock's snow (.winter-front, z 1006) and below sticky notes,
+   toasts, windows, panels and menus. Only opacity is animated (the twinkle, lighting up and
+   going out), so the compositor runs it all, without the page's main thread. */
+
+.xl-string {
+  position: fixed;
+  z-index: 1007;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  contain: layout style;
+}
+
+.xl-string[hidden] {
+  display: none;
+}
+
+.xl-string.is-on {
+  opacity: 1;
+}
+
+/* The pointer is over the Dock: its icons magnify up through where the lights are. */
+.xl-string.is-on.is-aside {
+  opacity: 0;
+  transition-duration: 0.16s;
+}
+
+/* The wire, lying along the Dock's top edge: dark green, with a faint sheen so it reads on a
+   dark wallpaper too. */
+.xl-wire {
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: 0;
+  height: 1.6px;
+  border-radius: 1px;
+  background: #1d3a27;
+  box-shadow: 0 -0.6px 0 rgba(255, 255, 255, 0.22), 0 0.6px 1px rgba(0, 0, 0, 0.35);
+}
+
+.xl-bulb {
+  position: absolute;
+  bottom: 1px; /* standing on the wire */
+  width: calc(8px * var(--s, 1));
+  height: calc(15px * var(--s, 1));
+  margin-left: calc(-4px * var(--s, 1));
+  transform: rotate(var(--t, 0deg));
+  transform-origin: 50% 100%;
+}
+
+/* The socket. */
+.xl-bulb::before {
+  content: '';
+  position: absolute;
+  left: 17%;
+  bottom: 0;
+  width: 66%;
+  height: 28%;
+  border-radius: 1px 1px 2px 2px;
+  background: linear-gradient(90deg, #1a3524, #4a7a58 42%, #1a3524);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+
+/* The glass: unlit, the bulb's colour, dark. */
+.xl-glass {
+  position: absolute;
+  left: 0;
+  bottom: 22%;
+  width: 100%;
+  height: 80%;
+  border-radius: 50% 50% 46% 46% / 64% 64% 36% 36%;
+  background: color-mix(in srgb, var(--c, #ff4b4b) 34%, #1a1a22);
+  box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Lit. */
+.xl-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 36% 28%, rgba(255, 255, 255, 0.95) 0 12%, transparent 34%),
+    radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--c, #ff4b4b) 55%, #fff) 0%, var(--c, #ff4b4b) 68%);
+  opacity: 0;
+  transition: opacity 0.45s ease var(--delay, 0ms);
+}
+
+.xl-bulb.is-lit .xl-glass::after {
+  opacity: 1;
+}
+
+/* The glow round a lit bulb: it twinkles. */
+.xl-halo {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: calc(34px * var(--s, 1));
+  height: calc(34px * var(--s, 1));
+  transform: translate(-50%, -50%);
+  opacity: 0.7;
+}
+
+.xl-halo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--c, #ff4b4b) 70%, transparent) 0%,
+    color-mix(in srgb, var(--c, #ff4b4b) 26%, transparent) 36%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 0.6s ease var(--delay, 0ms);
+}
+
+.xl-bulb.is-lit .xl-halo::before {
+  opacity: 1;
+}
+
+.xl-string.is-on .xl-bulb.is-lit .xl-halo {
+  animation: xl-twinkle var(--d, 2s) ease-in-out var(--o, 0s) infinite alternate;
+}
+
+@keyframes xl-twinkle {
+  from {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Still: Seasonal animations off. Out of the way: nothing to twinkle. */
+.xl-string.is-still .xl-bulb.is-lit .xl-halo,
+.xl-string.is-aside .xl-bulb.is-lit .xl-halo {
+  animation: none;
+}
+
+.xl-string.is-still .xl-glass::after,
+.xl-string.is-still .xl-halo::before {
+  transition-duration: 0.2s;
+  transition-delay: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xl-string.is-on .xl-bulb.is-lit .xl-halo {
+    animation: none;
+  }
+
+  .xl-glass::after,
+  .xl-halo::before {
+    transition-duration: 0.2s;
+    transition-delay: 0ms;
+  }
+}

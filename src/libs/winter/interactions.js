@@ -13,15 +13,19 @@
 //
 // Pointer moves anywhere are only watched (passive), for the flakes parting around the pointer
 // and its breeze.
+//
+// `enabled()` says whether new gestures are taken at all (not while the snow is arriving or
+// leaving: Seasonal Engine transitions); cancel() ends one in progress safely (a held
+// snowball is let go where it is, an aim is dropped).
 
 const HOLD_MS = 200;
 const SLOP = 6; // px before a press becomes a drag
 const AIM_SLOP = 12;
 
-export function attachInteractions({ world, pointer, settings, scale, onChange }) {
+export function attachInteractions({ world, pointer, settings, scale, onChange, enabled = () => true }) {
   let press = null; // { id, x, y, t, kind: 'ball' | 'ground' | 'sky', ball, active }
   let holdTimer = 0;
-  const api = { aim: null, detach };
+  const api = { aim: null, detach, cancel: () => end(null, true) };
 
   const onDesktop = (e) => e.target === document.body || e.target === document.documentElement;
 
@@ -61,7 +65,7 @@ export function attachInteractions({ world, pointer, settings, scale, onChange }
   }
 
   function onDown(e) {
-    if (e.button !== 0 || e.defaultPrevented || !onDesktop(e) || press) return;
+    if (e.button !== 0 || e.defaultPrevented || !onDesktop(e) || press || !enabled()) return;
     const s = settings();
     const x = e.clientX;
     const y = e.clientY;

@@ -71,6 +71,7 @@ uniform float uMaxPoint;
 uniform vec3 uPointer;
 uniform vec2 uPVel;
 uniform float uHaze;
+uniform float uPresence;
 varying float vAlpha;
 varying float vSoft;
 varying float vStretch;
@@ -122,7 +123,11 @@ void main() {
   float flutter = 0.88 + 0.12 * sin(uTime * (1.5 + a0.w * 2.0) + a0.w * 40.0);
   gl_PointSize = min(uMaxPoint, size * (1.0 + vStretch) * uDpr * flutter);
   vSoft = smoothstep(0.86, 0.97, z);
-  vAlpha = mix(0.38, 0.95, z) * mix(1.0, 0.42, vSoft);
+  // How much of the snowfall is here (0–1): each flake has its own threshold (its seed), so as
+  // snow arrives or stops, flakes fade in or out one by one, never all at once.
+  float here = smoothstep(a0.w, a0.w + 0.08, uPresence * 1.1);
+  vAlpha = mix(0.38, 0.95, z) * mix(1.0, 0.42, vSoft) * here;
+  if (here <= 0.0) gl_PointSize = 0.0; // not here: no fill at all
   vHaze = uHaze * (1.0 - z) * 0.6;
   // A crystal catching the light as it turns.
   vGlint = step(0.35, z) * pow(max(0.0, sin(uTime * (0.9 + a0.w * 2.3) + a0.w * 91.0)), 40.0);
@@ -318,7 +323,7 @@ export function createGLSnow(canvas, flakes, { onLost } = {}) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return null;
   }
-  const UF = uniforms(gl, flakeProg, ['uRes', 'uTime', 'uFall', 'uFallRate', 'uDrift', 'uWind', 'uTurb', 'uScale', 'uDpr', 'uMaxPoint', 'uPointer', 'uPVel', 'uHaze', 'uScene', 'uFrame', 'uTint', 'uLevel']);
+  const UF = uniforms(gl, flakeProg, ['uRes', 'uTime', 'uFall', 'uFallRate', 'uDrift', 'uWind', 'uTurb', 'uScale', 'uDpr', 'uMaxPoint', 'uPointer', 'uPVel', 'uHaze', 'uPresence', 'uScene', 'uFrame', 'uTint', 'uLevel']);
   const UC = uniforms(gl, coverProg, ['uCover', 'uScene', 'uGround', 'uFrame', 'uRes', 'uDpr', 'uCell', 'uThick', 'uThickGround', 'uMode', 'uHasCover', 'uTime', 'uVeil', 'uTint', 'uLevel']);
   const a0 = gl.getAttribLocation(flakeProg, 'a0');
   const a1 = gl.getAttribLocation(flakeProg, 'a1');
@@ -401,7 +406,8 @@ export function createGLSnow(canvas, flakes, { onLost } = {}) {
     },
     /**
      * u: { w, h, dpr, time, fall, fallRate, drift, wind, turb, scale, pointer: [x, y, push],
-     *      pvel: [vx, vy], haze, count, thick, thickGround, mode, veil, tint, level }
+     *      pvel: [vx, vy], haze, presence (0–1: how much of the snowfall is here), count,
+     *      thick, thickGround, mode, veil, tint, level }
      */
     render(u) {
       if (lost) return;
@@ -452,6 +458,7 @@ export function createGLSnow(canvas, flakes, { onLost } = {}) {
       gl.uniform3f(UF.uPointer, u.pointer[0], u.pointer[1], u.pointer[2]);
       gl.uniform2f(UF.uPVel, u.pvel[0], u.pvel[1]);
       gl.uniform1f(UF.uHaze, u.haze);
+      gl.uniform1f(UF.uPresence, u.presence ?? 1);
       gl.uniform1i(UF.uScene, 1);
       gl.uniform2f(UF.uFrame, canvas.width, canvas.height);
       gl.uniform3f(UF.uTint, u.tint[0], u.tint[1], u.tint[2]);
@@ -505,9 +512,11 @@ export function flakeAt(f, o, u, out) {
     y += (dy / dist) * k * 36 * u.scale + u.pvel[1] * k * 0.06;
   }
   const soft = z > 0.86 ? Math.min(1, (z - 0.86) / 0.11) : 0;
+  // As the shader: each flake fades in or out at its own threshold.
+  const t = Math.min(1, Math.max(0, ((u.presence ?? 1) * 1.1 - f[o + 3]) / 0.08));
   out[0] = x;
   out[1] = y;
-  out[2] = (0.38 + 0.57 * z) * (1 - u.haze * 0.6 * (1 - z)) * (1 - 0.5 * soft);
+  out[2] = (0.38 + 0.57 * z) * (1 - u.haze * 0.6 * (1 - z)) * (1 - 0.5 * soft) * t * t * (3 - 2 * t);
   out[3] = f[o + 7] * u.scale;
   out[4] = soft;
   return out;
@@ -648,6 +657,7 @@ export function createCanvasSnow(canvas, flakes) {
       }
       for (let i = 0; i < u.count; i += 1) {
         flakeAt(data, i * STRIDE, u, p);
+        if (p[2] <= 0.004) continue;
         const s = p[3] * (p[4] > 0.3 ? 1 : 1.2);
         ctx.globalAlpha = p[2];
         ctx.drawImage(p[4] > 0.3 ? soft : sharp, p[0] - s / 2, p[1] - s / 2, s, s);

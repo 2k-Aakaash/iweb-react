@@ -29,9 +29,13 @@ import AboutPane from './settings/AboutPane';
 import ProfileCard from './settings/ProfileCard';
 import DataControlsPane from './settings/DataControlsPane';
 import WidgetsPane from './settings/WidgetsPane';
-import WinterPane from './settings/WinterPane';
+import SeasonsPane, { SeasonalAppearanceRow } from './settings/SeasonsPane';
 import BookmarksPane from './settings/BookmarksPane';
 import { deleteCustomFonts, listCustomFonts } from '../libs/fonts/customFonts';
+
+// Panes that moved keep their old ids: Winter Wonderland's settings are in Seasons (3.6).
+const PANE_ALIASES = { winter: 'seasons' };
+const paneId = (id) => PANE_ALIASES[id] || id;
 
 export default function SettingsModal({
   isOpen,
@@ -45,9 +49,10 @@ export default function SettingsModal({
   initialTab = 'general', // the pane it first opens on (it's mounted on first open)
 }) {
   // Visited panes, for the toolbar's back / forward buttons (like System Settings).
-  const [nav, setNav] = useState({ stack: [initialTab], index: 0 });
+  const [nav, setNav] = useState({ stack: [paneId(initialTab)], index: 0 });
   const activeTab = nav.stack[nav.index];
-  const goToTab = useCallback((id) => {
+  const goToTab = useCallback((tab) => {
+    const id = paneId(tab);
     setNav((prev) => {
       if (prev.stack[prev.index] === id) return prev;
       const stack = [...prev.stack.slice(0, prev.index + 1), id].slice(-50);
@@ -362,9 +367,9 @@ export default function SettingsModal({
   const tabs = [
     { id: 'general', name: 'General', group: 1 },
     { id: 'appearance', name: 'Appearance', group: 1 },
+    { id: 'seasons', name: 'Seasons', group: 1, keywords: ['seasonal', 'christmas', 'winter wonderland', 'snow', 'snowman'] },
     { id: 'wallpaper', name: 'Wallpaper', group: 1 },
     { id: 'widgets', name: 'Widgets', group: 1 },
-    { id: 'winter', name: 'Winter Wonderland', group: 1 },
     { id: 'music', name: 'Music', group: 2 },
     { id: 'bookmarks', name: 'Bookmarks', group: 2 },
     { id: 'data_controls', name: 'Data Controls', group: 3 },
@@ -386,9 +391,8 @@ export default function SettingsModal({
   if (!mounted) return null;
 
 
-  const filteredTabs = tabs.filter(tab => 
-    tab.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const query = searchQuery.toLowerCase();
+  const filteredTabs = tabs.filter((tab) => tab.name.toLowerCase().includes(query) || tab.keywords?.some((k) => k.includes(query)));
 
   return (
     <div className="settings-overlay" ref={overlayRef} onClick={onClose}>
@@ -779,6 +783,8 @@ export default function SettingsModal({
                     You can also drag the divider in the Dock up or down to resize it. When your apps don't fit the window, the Dock shrinks them so they all stay visible.
                   </div>
                 </div>
+
+                <SeasonalAppearanceRow onOpen={() => goToTab('seasons')} />
               </div>
             )}
 
@@ -877,7 +883,7 @@ export default function SettingsModal({
             {/* 6. DATA CONTROLS TAB */}
             {activeTab === 'widgets' && <WidgetsPane onClose={onClose} />}
 
-            {activeTab === 'winter' && <WinterPane />}
+            {activeTab === 'seasons' && <SeasonsPane />}
 
             {activeTab === 'data_controls' && <DataControlsPane onImportFile={handleImportFileChange} />}
 
