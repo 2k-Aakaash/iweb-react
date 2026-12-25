@@ -93,7 +93,8 @@
   opacity: 1;
 }
 
-/* The glow round a lit bulb: it twinkles. */
+/* The glow round a lit bulb. It twinkles between 0.38 and 1 on a Web Animation set from
+   lights.js (in frames the snow draws anyway); still, aside or going out, it rests at 0.7. */
 .xl-halo {
   position: absolute;
   left: 50%;
@@ -123,25 +124,7 @@
   opacity: 1;
 }
 
-.xl-string.is-on .xl-bulb.is-lit .xl-halo {
-  animation: xl-twinkle var(--d, 2s) ease-in-out var(--o, 0s) infinite alternate;
-}
-
-@keyframes xl-twinkle {
-  from {
-    opacity: 0.38;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* Still: Seasonal animations off. Out of the way: nothing to twinkle. */
-.xl-string.is-still .xl-bulb.is-lit .xl-halo,
-.xl-string.is-aside .xl-bulb.is-lit .xl-halo {
-  animation: none;
-}
-
+/* Still: Seasonal animations off, or Reduce Motion. */
 .xl-string.is-still .xl-glass::after,
 .xl-string.is-still .xl-halo::before {
   transition-duration: 0.2s;
@@ -149,10 +132,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .xl-string.is-on .xl-bulb.is-lit .xl-halo {
-    animation: none;
-  }
-
   .xl-glass::after,
   .xl-halo::before {
     transition-duration: 0.2s;

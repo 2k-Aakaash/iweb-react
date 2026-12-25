@@ -7,6 +7,12 @@
 // It also measures how long each frame's seasonal work takes, in all (frameStats, for
 // diagnostics and performance measurements) and by owner (ownerCost: the frame budget's
 // measure of which effect costs the most; budget.js).
+//
+// Followers (requestDrawnFrame): small effects that need an update now and then, not every
+// frame, such as the twinkle of Christmas's Dock lights. They run in a frame that's being drawn
+// anyway (one where the snow called markDrawn), so they don't make frames of their own: the
+// screen is redrawn as often as the snow draws, not at the display's rate. With nothing drawing
+// (snow off, paused or stalled), a follower gets a frame of its own after a while instead.
 
 let raf = 0;
 let nextId = 1;
@@ -14,6 +20,9 @@ const queue = new Map(); // id → { cb, owner }
 const stats = { frames: 0, busyMs: 0, worstMs: 0, lastMs: 0 };
 const owners = new Map(); // owner → { frames, busyMs, windowMs, windowStart, perSecond, lastAt }
 const IDLE_MS = 2000; // an owner that hasn't drawn for this long costs nothing now
+const followers = new Map(); // id → { cb, owner, due, timer, frame }: requestDrawnFrame
+let drawnThisFrame = false;
+let lastDrawnAt = -Infinity;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -43,22 +52,34 @@ function account(owner, ms, at) {
   }
 }
 
+function call(cb, owner, time, t) {
+  try {
+    cb(time);
+  } catch (err) {
+    console.error('[seasonal] A frame callback failed:', err);
+  }
+  const t1 = now();
+  account(owner, t1 - t, t1);
+  return t1;
+}
+
 function run(time) {
   raf = 0;
+  drawnThisFrame = false;
   const callbacks = [...queue.values()];
   queue.clear();
   const t0 = now();
   let t = t0;
-  for (const { cb, owner } of callbacks) {
-    try {
-      cb(time);
-    } catch (err) {
-      console.error('[seasonal] A frame callback failed:', err);
+  for (const { cb, owner } of callbacks) t = call(cb, owner, time, t);
+  // Something was drawn in this frame: the followers that are due take their turn in it.
+  if (drawnThisFrame && followers.size) {
+    for (const [id, f] of [...followers]) {
+      if (t < f.due || !followers.has(id)) continue;
+      drop(id, f);
+      t = call(f.cb, f.owner, time, t);
     }
-    const t1 = now();
-    account(owner, t1 - t, t1);
-    t = t1;
   }
+  drawnThisFrame = false;
   const ms = t - t0;
   stats.frames += 1;
   stats.busyMs += ms;
@@ -88,6 +109,53 @@ export function cancelFrame(id) {
 }
 
 /**
+ * Marks the current frame as one that's drawn (the snow calls it when it renders), so the
+ * followers that are due run in it.
+ */
+export function markDrawn() {
+  drawnThisFrame = true;
+  lastDrawnAt = now();
+}
+
+function drop(id, f) {
+  followers.delete(id);
+  clearTimeout(f.timer);
+  if (f.frame) cancelFrame(f.frame);
+}
+
+/**
+ * Calls `cb(time)` once, in the first drawn frame (markDrawn) at least `minIntervalMs` from now,
+ * its time counted to `owner`. If no frame is drawn by then (nothing drawing, or the snow has
+ * paused or stalled), it gets a frame of its own: after `minIntervalMs` when nothing has drawn
+ * for `maxWaitMs`, otherwise after `maxWaitMs`. Returns an id for cancelDrawnFrame.
+ */
+export function requestDrawnFrame(cb, owner = 'seasonal', { minIntervalMs = 100, maxWaitMs = 250 } = {}) {
+  const id = nextId;
+  nextId += 1;
+  const at = now();
+  const f = { cb, owner, due: at + minIntervalMs - 1.5, timer: 0, frame: 0 };
+  const waitMs = at - lastDrawnAt > maxWaitMs ? minIntervalMs : Math.max(minIntervalMs, maxWaitMs);
+  f.timer = setTimeout(() => {
+    f.timer = 0;
+    if (!followers.has(id)) return;
+    f.frame = requestFrame((time) => {
+      f.frame = 0;
+      if (!followers.has(id)) return;
+      followers.delete(id);
+      cb(time);
+    }, owner);
+  }, waitMs);
+  followers.set(id, f);
+  return id;
+}
+
+/** Withdraws a requestDrawnFrame, its fallback timer and frame with it. */
+export function cancelDrawnFrame(id) {
+  const f = followers.get(id);
+  if (f) drop(id, f);
+}
+
+/**
  * How much frame time `owner`'s work takes: milliseconds per second. 0 when it hasn't drawn,
  * or hasn't for a couple of seconds (paused snow costs nothing, whatever it cost before).
  */
@@ -104,6 +172,7 @@ export function ownerCost(owner) {
 export const frameStats = () => ({
   ...stats,
   pending: queue.size,
+  following: followers.size,
   owners: Object.fromEntries([...owners].map(([k, o]) => [k, { frames: o.frames, busyMs: o.busyMs, perSecond: o.perSecond }])),
 });
 export function resetFrameStats() {

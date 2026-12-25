@@ -273,6 +273,7 @@ seasonalEffects.register({
   - Nothing is asked while nothing needs a frame.
   - `frameStats()` measures the effects' work per frame, in all and by owner.
   - `ownerCost(owner)` is an effect's work in milliseconds per second of time (a smoothed one-second window). An effect that hasn't drawn for two seconds (paused, still) costs 0, and its measuring starts afresh when it draws again.
+  - **Followers:** something that needs an update now and then, not every frame (Christmas's twinkle), calls `requestDrawnFrame(cb, owner, { minIntervalMs = 100, maxWaitMs = 250 })` and `cancelDrawnFrame(id)`. It runs once, in the first frame at least `minIntervalMs` away in which something was drawn: an effect that draws calls `markDrawn()` (the snow does, each time it renders). Riding on a drawn frame adds no frame of its own, so the screen is redrawn only as often as the snow draws. With nothing drawing (no snow, paused, or a stall), it gets a frame of its own: after `maxWaitMs`, or every `minIntervalMs` once nothing has drawn for that long.
 - **The frame budget (`budget.js`)** decides each effect's quality level. iWeb has one, `seasonalBudget`, given to every unit as `services.budget`.
   - An effect that draws in frames takes a seat (`budget.join(owner, { profile, auto })`) and reports each frame's time (`seat.sample(ms)`); it gives the seat back (`seat.leave()`) when it stops.
   - **A chosen quality** (Settings → Seasons → Quality: Low, Balanced, High, Ultra) holds every seat there.
@@ -282,7 +283,7 @@ seasonalEffects.register({
   - The budget is a few comparisons per frame and holds nothing while no effect runs.
 - **Renderers:**
   - The snow uses one WebGL context for its whole sky (two programs), with a Canvas 2D fallback.
-  - Christmas's lights are plain elements and CSS, with no canvas.
+  - Christmas's lights are plain elements, with no canvas. Lighting up and going out are CSS transitions. The twinkle is a paused Web Animation on each lit bulb's glow, its time set about 8 times a second as a follower (above). It isn't a CSS animation: an endless one makes the compositor redraw the whole page at the display's rate (see Performance, measured).
   - A future effect picks whichever is cheapest for it. There's no renderer per experience.
 
 ## 7. The lifecycle (`units.js`)
@@ -526,6 +527,7 @@ seasonalEffects.register({
 **The rules:**
 
 - **Draw in `requestFrame`, never `requestAnimationFrame`.** Stop asking when nothing moves, when `animations` is off (Reduce Motion, or the user's switch), and while paused.
+- **Something that only changes now and then** (a twinkle, a flicker) is a follower (`requestDrawnFrame`), and never an endless CSS animation: one of those, however small, has the compositor redraw the page at the display's full rate (Christmas's lights did, in 3.6.0). If your effect draws, call `markDrawn()` when it does.
 - **Own everything you create, and give all of it back in `dispose`.** That includes a WebGL context: call `WEBGL_lose_context`, don't wait for garbage collection. The engine calls `dispose` once the effect is no longer needed.
 - **No React state per frame.** Draw on your own canvas or elements. React only renders an optional `Overlay` component, which the instance can expose for controls (`SeasonalHost` renders it).
 - **`configure` is pure and returns plain data,** so it can be tested without a browser (see `snowConfig` in `winter.test.js`).
@@ -656,13 +658,26 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 | v3.6, Christmas | 3 | 7.9% | 2.05% | 18.8% | 34.4% |
 
 - **With nothing on, v3.6 costs what v3.5 did** (within noise).
-- **Christmas costs more than Winter Wonderland, and all of the difference is the lights' twinkle.** Measured in a separate experiment (interleaved, n = 4):
+- **In 3.6.0, Christmas cost more than Winter Wonderland, and all of the difference was the lights' twinkle.** Measured in a separate experiment (interleaved, n = 4):
   - Christmas: 8.7% main thread, 37.4% GPU process.
   - Christmas with only the twinkle animation turned off: 4.8% / 17.0%.
   - Christmas without the lights: 4.4% / 14.7%.
   - Winter Wonderland: 4.6% / 16.0%.
 
-  The infinite CSS twinkle makes the compositor redraw the page at the display rate (about 95–100 frames a second, against the snow's 25–28). The snow's per-frame requests then make Blink restyle the 20 animated elements in every frame. Driving the twinkle from the snow's own frames with paused Web Animations measured the same as Winter Wonderland, but **it isn't in this release**: for now, the lights cost about 4 points of main thread and 20 of the GPU process while Christmas is on. Lights on the Dock → Off, Seasons → Animations off, or Reduce Motion removes it (the twinkle stops; measured above as "twinkle off").
+  The endless CSS twinkle made the compositor redraw the page at the display rate (about 95–100 frames a second, against the snow's 25–28). The snow's per-frame requests then made Blink restyle the animated elements in every frame.
+- **3.6.1 fixes it.** The twinkle is now a paused Web Animation on each lit bulb's glow, its time set about 8 times a second in frames the snow draws anyway (`requestDrawnFrame`, section 6). Measured on 25 December (every bulb lit: 10 on this Dock), 3.6.0 as released against 3.6.1, both built from the same tree apart from this fix, the same conditions as above, interleaved, n = 4, median [range]:
+
+  | Condition | Main thread | Layout + style | Renderer CPU | GPU process CPU | Compositor frames/s | Style recalcs/s |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 3.6.0, Christmas | 7.2% [6.5–7.6] | 1.86% | 17.5% | 29.1% [26.0–31.2] | 100 | 100 |
+  | 3.6.1, Christmas | 5.2% [5.0–5.4] | 0.21% | 11.3% | 17.4% [17.0–18.6] | 25 | 8.3 |
+  | 3.6.1, Winter Wonderland | 4.1% [3.5–5.7] | 0.00% | 9.2% | 14.3% [11.7–20.1] | 25 | 0 |
+
+  - The page is now redrawn only when the snow draws, as with Winter Wonderland, and restyled 8 times a second instead of 100. Christmas's GPU process work fell by about 40% and its main thread by about 30%.
+  - **What's left** over Winter Wonderland is about 1 point of main thread and 3 of the GPU process, by the medians. Winter Wonderland's own runs spread widely (11.7–20.1% GPU process). That remainder is the 8 updates a second.
+  - **Unchanged:** the twinkle still spans 0.38–1 on every lit bulb, and it rests at 0.7 on hover over the Dock and with Reduce Motion. Both were checked in the browser, against 3.6.0.
+  - In every run: no long tasks, no console errors, and the frame probe at 100 fps (its longest frame 10–20 ms in 5 s, in all three conditions).
+  - Compositor frames are `Display::DrawAndSwap` events in a 5 s trace. Style recalcs are `RecalcStyleCount` over the 20 s window.
 - **Frames:** about 98–99 fps with the snow running. The longest frame in a 10 s probe was 60 ms with Christmas and 110 ms with Winter Wonderland (the snow occasionally stalls for about 0.5 s; its cause wasn't investigated).
 
 **On and off, 30 times** (Preview Christmas, then End Preview) and **20 mode changes** (Automatic, then Off):
@@ -676,24 +691,26 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 
 ## Testing
 
-**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 15 files, 236 tests, with no browser:
+**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 17 files, 261 tests, with no browser:
 
 | File | Covers |
 | --- | --- |
-| `calendar.test.js` (31) | Christmas on the 15th, 24th and 25th; off on the 14th and after the 26th; next year; ranges across the new year; leap years and 29 February; time zones (the same instant on different dates); local midnight; Easter and nth weekdays; day references (`'MM-DD'` in either year, offsets, `'main±N'`); date rules' kind, accuracy and years (none outside them), tables; phases; invalid schedules |
+| `calendar.test.js` (32) | Christmas on the 15th, 24th and 25th; off on the 14th and after the 26th; next year; ranges across the new year; leap years and 29 February; time zones (the same instant on different dates); local midnight; Easter and nth weekdays; day references (`'MM-DD'` in either year, offsets, `'main±N'`); date rules' kind, accuracy and years (none outside them), tables; phases; invalid schedules |
 | `astro.test.js` (15) | new and full moons, solstices and equinoxes against published instants; ΔT; the ranges refused; Lunar New Year 2020–2033; the gap between an astronomical instant and the Indian holidays' published dates |
-| `regions.test.js` (11) | the seven calendars cover the year once; a new region; invalid regions; countries; places, including the tropics' exceptions; 49 countries against a city in each; detection never from nothing |
-| `registry.test.js` (14) | validation errors listed together; code and unknown fields refused; defaults; named days, the island and options checked against the schedule; duplicates; effect providers, one per effect, and what they need from the budget; `plan` skipping unknown effects |
+| `regions.test.js` (14) | the seven calendars cover the year once; a new region; invalid regions; countries; places, including the tropics' exceptions; a Weather place by its own country; territories by where they are; a country and its cities agreeing, for every country the Calendar offers; South Asia's neighbours and borders; detection never from nothing |
+| `registry.test.js` (18) | validation errors listed together; code and unknown fields refused; defaults; named days, the island and options checked against the schedule; duplicates; effect providers, one per effect, and what they need from the budget; `plan` skipping unknown effects |
 | `resolver.test.js` (19) | nothing on; Christmas only; overlapping experiences and priority; base with occasion; `replace`; Manual; Off; preview; turned off for this occurrence; regions; the extensibility fixtures (Autumn with its own effect in both hemispheres, Halloween over Autumn, a festival of lights on a movable rule in India) |
 | `composition.test.js` (14) | with experiences made up for it: countdowns and greetings across the new year and in a leap year; the user's midnight; a movable festival's countdown across the new year; a base and an occasion together; overlapping occasions; options reaching the module; services; `html[data-season]` through arrival, leaving, a failure and stop; Reduce Motion |
 | `units.test.js` (12) | first start; leaving; asked again while leaving; dropped while waiting or loading; a failed load or start; pause and resume; dispose; one instance only |
-| `budget.test.js` (9) | one effect: the snow's own manager, frame for frame, over 12,000 frame times; several: the costliest steps down first, and says so; a chosen quality never lowered; the ceiling; each effect's frame rates; leaving |
-| `frames.test.js` (5) | one browser frame for every effect; withdrawing the request; a failing callback; each effect's cost; an idle effect costing nothing |
+| `budget.test.js` (10) | one effect: the snow's own manager, frame for frame, over 12,000 frame times; several: the costliest steps down first, and says so; an idle effect never lowered for another's frames; a chosen quality never lowered; the ceiling; each effect's frame rates; leaving |
+| `frames.test.js` (11) | one browser frame for every effect; withdrawing the request; a failing callback; each effect's cost; an idle effect costing nothing; followers: only in drawn frames and no more often than asked, no frames of their own while the snow draws, a frame of their own with no snow or a stalled one, withdrawn, failing |
 | `clock.test.js` (4) | the midnight check, a time zone change, the tab shown again, stop |
-| `prefs.test.js` (12) | defaults; a reload; the first frame before iWebDB answers; invalid and corrupted values, field by field; a hand-edited backup; versions; per-experience overrides; a failed write; backups; what carries over from 3.5 |
+| `prefs.test.js` (13) | defaults; a reload; the first frame before iWebDB answers; invalid and corrupted values, field by field; a hand-edited backup; versions; per-experience overrides; a failed write; backups; what carries over from 3.5 |
 | `engine.test.js` (21) | nothing loaded before start, and only one daily timer on an ordinary day; Christmas Eve (lights first, then the snow); day-by-day updates without restarts; arriving at midnight and leaving after the 26th; Christmas over Winter Wonderland (one snow); Manual; preview in July; turning off mid-Christmas; many quick on/offs leaving one of each, or none; dismiss and restore; the snow following its settings; a hidden tab; transition types; a failed module; stop giving everything back; the region, chosen or detected |
 | `homepage.test.js` (8) | iWeb's own engine: what's registered, the greeting, the island's data, which effects are running and who uses them, the Settings status words |
+| `lights.test.js` (8) | the Dock lights' twinkle: one paused animation per lit bulb (0.38 to 1, no inline style), about 8 times a second in the snow's drawn frames, every 100 ms with no snow; resting when still, aside, hidden, going out and disposed; still where Web Animations aren't there |
 | `island.test.js` (9) | the island for an experience with no effects; its named day; waiting while loading; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon |
+| `engineStart.test.js` (1) | a snow start that fails part-way gives back its seat in the frame budget and its canvases |
 | `winter.test.js` (52) | the snow's own: its config, physics, quality profiles and prefs ([WINTER.md](WINTER.md)) |
 
 **In the browser** (Playwright on Chrome with the real GPU, at 1536 × 725 and 125%; not in the repo). These were checked:

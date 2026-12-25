@@ -1,9 +1,16 @@
 // Christmas lights along the top of the Dock: a string of bulbs standing on its edge.
 //
-// A few dozen small elements styled in seasonal-christmas.css: no canvas, no SVG, no frame
-// loop. The twinkle is a CSS animation of opacity alone, so the compositor runs it without the
-// page's main thread. Lighting up and going out are CSS transitions, staggered by a delay on
-// each bulb: they come on from left to right and go out from right to left.
+// A few dozen small elements styled in seasonal-christmas.css: no canvas, no SVG. Lighting up
+// and going out are CSS transitions, staggered by a delay on each bulb: they come on from left
+// to right and go out from right to left.
+//
+// The twinkle is each lit bulb's glow fading between 38% and 100%, on a paused Web Animation
+// whose time is set about 8 times a second, in frames the snow draws anyway (requestDrawnFrame,
+// libs/seasonal/frames.js). It used to be an endless CSS animation, which had the compositor
+// redraw the page at the display's full rate (about 100 frames a second, against the snow's 25)
+// and the page restyle every frame. Set this way, the page is redrawn only when the snow draws
+// (docs/SEASONAL.md, "Performance, measured"). With no snow drawing, the twinkle gets a frame of
+// its own every 100 ms.
 //
 // The string follows the Dock: a ResizeObserver watches it, and a check every 2 s confirms it's
 // still there and where. While the pointer is over the Dock, the string steps aside, because
@@ -15,12 +22,15 @@
 
 import { seeded } from '../../../libs/ambience/random.js';
 import { dockMagnificationPref, magnificationPx } from '../../../libs/dock/dockPrefs.js';
+import { cancelDrawnFrame, requestDrawnFrame } from '../../../libs/seasonal/frames.js';
 
 export const LIGHT_STYLES = ['colour', 'warm', 'off'];
 const COLOURS = ['#ff4b4b', '#ffcf3a', '#36d97f', '#4aa8ff', '#ff7bd0', '#ff9a36'];
 const WARM = ['#ffd49a', '#ffe4b8', '#ffc977'];
 const SPACING = 26; // px between bulbs, for a Dock of the default size
 const CHECK_MS = 2000;
+const TWINKLE = [{ opacity: 0.38 }, { opacity: 1 }];
+const TWINKLE_MS = 100; // the twinkle's time is set at most this often
 
 function shuffle(list, rng) {
   for (let i = list.length - 1; i > 0; i -= 1) {
@@ -54,6 +64,11 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
   let checkTimer = 0;
   let measureTimer = 0;
   let offTimer = 0;
+  let tick = 0; // the twinkle's next turn (requestDrawnFrame)
+  let timing = []; // each bulb's twinkle: { duration, offset } in ms
+  const twinkles = new Map(); // lit bulb → its paused Web Animation
+  const animates = typeof doc.createElement('i').animate === 'function';
+  const clock = () => (win.performance?.now ? win.performance.now() : Date.now());
   const timers = new Set();
   const ro = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => measureSoon()) : null;
 
@@ -79,6 +94,7 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
     if (magnificationPx(100, dockMagnificationPref.get()) <= 0) return;
     aside = true;
     root.classList.add('is-aside');
+    sync();
   }
   function onLeave() {
     aside = false;
@@ -88,6 +104,7 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
       rect = null;
       measure();
       root.classList.remove('is-aside');
+      sync();
     }, 280);
   }
   function find() {
@@ -108,6 +125,7 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
       dock.addEventListener('pointerenter', onEnter);
       dock.addEventListener('pointerleave', onLeave);
     }
+    sync();
   }
 
   function measureSoon() {
@@ -123,11 +141,11 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
     find();
     const r = glass?.getBoundingClientRect();
     if (!r || r.width < 80 || r.height < 24 || style === 'off') {
-      root.hidden = true;
       rect = null;
+      show(false);
       return;
     }
-    root.hidden = false;
+    show(true);
     if (rect && rect.left === r.left && rect.top === r.top && rect.width === r.width && rect.height === r.height) return;
     rect = { left: r.left, top: r.top, width: r.width, height: r.height };
     const radius = parseFloat(win.getComputedStyle(glass).borderTopLeftRadius) || 0;
@@ -145,6 +163,12 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
     if (count !== bulbs.length) build(count);
   }
 
+  function show(visible) {
+    if (root.hidden !== visible) return;
+    root.hidden = !visible;
+    sync();
+  }
+
   // ── The string: a wire lying along the Dock's top edge, the bulbs standing on it ──
   function wire() {
     const w = doc.createElement('i');
@@ -160,16 +184,18 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
   function build(count) {
     const rng = seeded(seed);
     order = shuffle([...Array(count).keys()], rng);
+    releaseAll();
     root.textContent = '';
     root.appendChild(wire());
     bulbs = [];
+    timing = [];
     for (let i = 0; i < count; i += 1) {
       const b = doc.createElement('span');
       b.className = 'xl-bulb';
       b.style.left = `${(((i + 0.5) / count) * 100).toFixed(3)}%`;
       b.style.setProperty('--t', `${((rng() - 0.5) * 18).toFixed(1)}deg`);
-      b.style.setProperty('--d', `${(1.3 + rng() * 1.7).toFixed(2)}s`);
-      b.style.setProperty('--o', `${(-rng() * 3).toFixed(2)}s`);
+      // 1.3–3 s each way, each bulb at its own point in it.
+      timing.push({ duration: Math.round((1.3 + rng() * 1.7) * 100) * 10, offset: Math.round(rng() * 300) * 10 });
       const halo = doc.createElement('i');
       halo.className = 'xl-halo';
       const bulbGlass = doc.createElement('i');
@@ -199,7 +225,63 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
     const seq = reverse ? changing.reverse() : changing;
     seq.forEach((i, rank) => bulbs[i].style.setProperty('--delay', `${Math.round(rank * stagger)}ms`));
     for (const i of seq) bulbs[i].classList.toggle('is-lit', lit.has(i));
+    sync();
     return seq.length;
+  }
+
+  // ── The twinkle ──
+  // Whether the lit bulbs twinkle: still (Animations off, Reduce Motion), out of the way, or
+  // going out, they rest at the glow's own opacity (seasonal-christmas.css).
+  const twinkling = () => animates && on && !still && !aside && !disposed;
+
+  function release(b) {
+    const a = twinkles.get(b);
+    if (!a) return;
+    a.cancel();
+    twinkles.delete(b);
+  }
+  function releaseAll() {
+    for (const a of twinkles.values()) a.cancel();
+    twinkles.clear();
+  }
+
+  /** Each lit bulb's glow at `time`, on its own paused animation (no inline style, no repaint). */
+  function update(time) {
+    bulbs.forEach((b, i) => {
+      if (!b.classList.contains('is-lit')) {
+        release(b);
+        return;
+      }
+      let a = twinkles.get(b);
+      if (!a) {
+        a = b.firstChild.animate(TWINKLE, { duration: timing[i].duration, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+        a.pause();
+        twinkles.set(b, a);
+      }
+      a.currentTime = time + timing[i].offset;
+    });
+  }
+
+  /** Starts, keeps or stops the twinkle to match the state; called whenever that changes. */
+  function sync(time = clock()) {
+    if (!twinkling()) {
+      if (tick) cancelDrawnFrame(tick);
+      tick = 0;
+      releaseAll();
+      return;
+    }
+    if (paused || root.hidden) {
+      // A hidden tab or string: nothing to see, so nothing to set. Each glow keeps its value.
+      if (tick) cancelDrawnFrame(tick);
+      tick = 0;
+      return;
+    }
+    update(time);
+    if (!tick) tick = requestDrawnFrame(onTick, 'christmas-lights', { minIntervalMs: TWINKLE_MS });
+  }
+  function onTick(time) {
+    tick = 0;
+    sync(time);
   }
 
   function startChecks() {
@@ -220,7 +302,7 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
       return root;
     },
     get stats() {
-      return { bulbs: bulbs.length, lit: bulbs.filter((b) => b.classList.contains('is-lit')).length, hidden: root.hidden, aside, on, style };
+      return { bulbs: bulbs.length, lit: bulbs.filter((b) => b.classList.contains('is-lit')).length, twinkling: twinkles.size, hidden: root.hidden, aside, on, style };
     },
     /** The string fades in and its bulbs light one by one; resolves after `duration` ms. */
     activate(duration = 1200) {
@@ -260,6 +342,7 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
       if (next.still !== undefined && Boolean(next.still) !== still) {
         still = Boolean(next.still);
         root.classList.toggle('is-still', still);
+        sync();
       }
       if (next.style !== undefined && next.style !== style && LIGHT_STYLES.includes(next.style)) {
         style = next.style;
@@ -275,16 +358,19 @@ export function createDockLights({ style = 'colour', level = 1, still = false, s
     pause() {
       paused = true;
       stopChecks();
+      sync();
     },
     resume() {
       if (!paused) return;
       paused = false;
       measure();
       startChecks();
+      sync();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      sync(); // stops the twinkle
       stopChecks();
       for (const t of timers) win.clearTimeout(t);
       timers.clear();

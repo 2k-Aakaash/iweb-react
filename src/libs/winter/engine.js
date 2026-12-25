@@ -44,7 +44,7 @@ import { drawPlay, releaseSprites } from './draw.js';
 import { createLedges, drawFront, releaseFrontSprites } from './front.js';
 import { attachInteractions } from './interactions.js';
 import { DRESS_KEYS, EMPTY_DRESS, WINTER_COMMAND, WORLD_VERSION, loadWorld, worldPref } from './prefs.js';
-import { cancelFrame, requestFrame } from '../seasonal/frames.js';
+import { cancelFrame, markDrawn, requestFrame } from '../seasonal/frames.js';
 import { resetWinterStatus, setWinterController, setWinterStatus } from './status.js';
 import { currentWallpaperUrl, onWallpaperChange } from '../wallpaper/wallpaperRenderer.js';
 
@@ -501,7 +501,10 @@ function runWinter(initial, opts, taken) {
       drawSky = true;
     } else if (groundDirty || pack.dirty) keep = true;
 
-    if (drawSky) renderer.render(skyUniforms());
+    if (drawSky) {
+      renderer.render(skyUniforms());
+      markDrawn(); // a frame that's drawn anyway: the Dock lights' twinkle takes its turn in it
+    }
 
     // The play layer: when something on it changed, at most PLAY_FPS.
     if (playDirty && now - lastPlay < 1000 / PLAY_FPS - 1.5) keep = true;
