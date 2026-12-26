@@ -78,7 +78,30 @@ describe('the Dynamic Island, for any experience', () => {
     const m = model(engine, [snowPart()]);
     expect(m.text).toEqual({ short: '5 days', long: '5 days until Christmas' });
     expect(m.actions.map((a) => a.id)).toEqual(['pause']);
-    expect(m.offLabel).toBe('Turn off Christmas');
+    expect(m.offLabel).toBe('Turn off Christmas and Winter'); // the switch turns off both, as it says
+    engine.stop();
+  });
+
+  it('after Christmas, the season’s own: Winter, until its last day', async () => {
+    const engine = engineAt(new Date(2026, 11, 27, 9));
+    engine.start();
+    await vi.advanceTimersByTimeAsync(7000);
+    const m = model(engine, []);
+    expect(m).toMatchObject({ id: 'winter', title: 'Winter', icon: 'snowflake', offLabel: 'Turn off Winter' });
+    expect(m.text.short).toBe('Winter');
+    expect(m.text.long).toMatch(/^On until .*28/);
+    expect(model(engine, [snowPart()]).text.long).toBe('Snow is falling');
+    engine.stop();
+  });
+
+  it('Christmas in the Southern Hemisphere’s summer: the countdown, without snow', async () => {
+    const engine = engineAt(new Date(2026, 11, 20, 9), { region: 'south' });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    const m = model(engine, []);
+    expect(m).toMatchObject({ id: 'christmas', offLabel: 'Turn off Christmas', actions: [] });
+    expect(m.text.long).toBe('5 days until Christmas');
+    expect(engine.getState().units).toEqual({ 'experience:christmas': 'active' });
     engine.stop();
   });
 

@@ -96,6 +96,7 @@ function setup({ at = new Date(2026, 11, 24, 10, 0, 0), prefs = {}, signals = ()
 
 const what = (log, name) => log.filter((e) => !name || e.name === name).map((e) => `${e.what} ${e.name}`);
 const ww = (on) => ({ experiences: { 'winter-wonderland': { on } } });
+const count = (log, w, n) => log.filter((e) => e.what === w && e.name === n).length;
 
 describe('the Seasonal Engine', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -104,7 +105,7 @@ describe('the Seasonal Engine', () => {
   it('knows what’s on before it starts, without loading or running anything', () => {
     const { engine, log, doc, p } = setup();
     engine.evaluate();
-    expect(engine.getState()).toMatchObject({ started: false, mode: 'auto', occasion: { id: 'christmas', level: 1 }, effects: SNOW_EFFECTS });
+    expect(engine.getState()).toMatchObject({ started: false, mode: 'auto', base: { id: 'winter' }, occasion: { id: 'christmas', level: 1 }, effects: SNOW_EFFECTS });
     expect(log).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     expect(doc.listening).toBe(0);
@@ -117,7 +118,8 @@ describe('the Seasonal Engine', () => {
     await vi.advanceTimersByTimeAsync(10000);
     expect(log).toEqual([]);
     expect(engine.getState()).toMatchObject({ started: true, shown: [], effects: [], units: {} });
-    expect(engine.getState().next).toEqual({ id: 'christmas', name: 'Christmas', start: '2026-12-15' });
+    expect(engine.getState().next).toEqual({ id: 'winter', name: 'Winter', start: '2026-12-01' });
+    expect(engine.getState().season).toEqual({ id: 'summer', name: 'Summer', kind: 'summer', kindName: 'Summer', until: '2026-08-31', next: { id: 'autumn', name: 'Autumn', kind: 'autumn', start: '2026-09-01' } });
     expect(vi.getTimerCount()).toBe(1); // the calendar's
     expect(doc.listening).toBe(2); // the calendar's, and pausing what runs while hidden
     engine.stop();
@@ -162,33 +164,129 @@ describe('the Seasonal Engine', () => {
     engine.stop();
   });
 
-  it('arrives by itself at midnight on 15 December', async () => {
-    const { engine, log } = setup({ at: new Date(2026, 11, 14, 23, 59, 30) });
+  it('Winter arrives by itself at midnight on 1 December: the snow, gently', async () => {
+    const { engine, log } = setup({ at: new Date(2026, 10, 30, 23, 59, 30) });
     engine.start();
     await vi.advanceTimersByTimeAsync(20000);
     expect(log).toEqual([]);
+    expect(engine.getState()).toMatchObject({ shown: [], season: { id: 'autumn', next: { id: 'winter', start: '2026-12-01' } } });
     await vi.advanceTimersByTimeAsync(20000);
-    expect(engine.getState().occasion).toMatchObject({ id: 'christmas', level: 0.4 });
-    expect(what(log).slice(0, 2)).toEqual(['create christmas', 'activate christmas']);
+    expect(engine.getState()).toMatchObject({ today: '2026-12-01', shown: ['winter'], base: { id: 'winter', source: 'calendar', level: 0.3, start: '2026-12-01', end: '2027-02-28' } });
+    expect(engine.getState().season).toMatchObject({ id: 'winter', until: '2027-02-28', next: { id: 'spring', start: '2027-03-01' } });
+    expect(what(log)).toEqual(['create snow', 'activate snow']);
+    const [snow, arrive] = log;
+    expect(snow.config.density).toBeCloseTo(0.55 + 0.45 * 0.3);
+    expect(snow.config.look).toBeNull(); // no Santa hat before Christmas
+    expect(arrive.duration).toBe(6000); // Winter's own, slow arrival
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState().units).toEqual({ 'effect:snow': 'active' }); // Winter has no decorations: one unit
     engine.stop();
   });
 
-  it('leaves at midnight after Boxing Day: the snow dies away first, then the lights go out, and all is given back', async () => {
+  it('Christmas arrives at midnight on 15 December, over the snow already falling: the snow is never restarted', async () => {
+    const { engine, log } = setup({ at: new Date(2026, 11, 14, 23, 59, 30) });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(what(log)).toEqual(['create snow', 'activate snow']);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(engine.getState().occasion).toMatchObject({ id: 'christmas', level: 0.4 });
+    expect(engine.getState().shown).toEqual(['winter', 'christmas']);
+    expect(what(log, 'christmas')).toEqual(['create christmas', 'activate christmas']);
+    expect(count(log, 'create', 'snow')).toBe(1);
+    expect(log.filter((e) => e.what === 'update' && e.name === 'snow').at(-1).config.look.hat).toBe('santa');
+    expect(engine.getState().units).toMatchObject({ 'effect:snow': 'active' });
+    engine.stop();
+  });
+
+  it('Christmas leaves at midnight after Boxing Day: the lights go out, and Winter’s snow carries on', async () => {
     const { engine, log } = setup({ at: new Date(2026, 11, 26, 23, 59, 0) });
     engine.start();
     await vi.advanceTimersByTimeAsync(10000);
-    expect(engine.getState().level).toBe(0.5);
+    expect(engine.getState().level).toBe(0.6); // Winter's mid-season snow; Christmas is at 0.5
     await vi.advanceTimersByTimeAsync(60000); // past midnight
     await vi.advanceTimersByTimeAsync(10000);
     const out = log.filter((e) => e.what === 'deactivate' || e.what === 'dispose');
-    expect(what(out)).toEqual(['deactivate snow', 'deactivate christmas', 'dispose snow', 'dispose christmas']);
-    const [snowOut, lightsOut] = out;
-    expect(lightsOut.at - snowOut.at).toBe(2200); // Christmas's decorationsDelay
-    expect(snowOut.duration).toBe(2600);
-    expect(lightsOut.duration).toBe(1600);
-    expect(engine.getState()).toMatchObject({ today: '2026-12-27', shown: [], units: {} });
+    expect(what(out)).toEqual(['deactivate christmas', 'dispose christmas']);
+    expect(out[0].duration).toBe(1600);
+    expect(count(log, 'create', 'snow')).toBe(1);
+    expect(log.filter((e) => e.what === 'update' && e.name === 'snow').at(-1).config.look).toBeNull(); // the Santa hat comes off
+    expect(engine.getState()).toMatchObject({ today: '2026-12-27', shown: ['winter'], base: { id: 'winter' }, occasion: null, units: { 'effect:snow': 'active' } });
+    expect(engine.getState().soundscape).toBeNull();
     expect(vi.getTimerCount()).toBe(1); // only the calendar's
     engine.stop();
+  });
+
+  it('Winter leaves at midnight on 1 March: the snow dies away, and all is given back', async () => {
+    const { engine, log } = setup({ at: new Date(2027, 1, 28, 23, 59, 0) });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(engine.getState().level).toBeCloseTo(0.3);
+    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(what(log)).toEqual(['create snow', 'activate snow', 'deactivate snow', 'dispose snow']);
+    expect(log[2].duration).toBe(4000); // Winter's own, slow leaving
+    expect(engine.getState()).toMatchObject({ today: '2027-03-01', shown: [], units: {}, season: { id: 'spring' } });
+    expect(vi.getTimerCount()).toBe(1);
+    engine.stop();
+  });
+
+  it('a change of region moves the seasons at once: the snow goes in the south’s summer, Christmas stays', async () => {
+    const { engine, log, p } = setup();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState().units).toEqual({ 'experience:christmas': 'active', 'effect:snow': 'active' });
+    p.set({ ...p.get(), region: 'south' });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState()).toMatchObject({ region: { id: 'south' }, season: { id: 'summer' }, shown: ['christmas'], effects: [], units: { 'experience:christmas': 'active' } });
+    expect(what(log, 'snow').slice(-2)).toEqual(['deactivate snow', 'dispose snow']);
+    p.set({ ...p.get(), region: 'north' });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState()).toMatchObject({ shown: ['winter', 'christmas'], units: { 'experience:christmas': 'active', 'effect:snow': 'active' } });
+    expect(count(log, 'create', 'christmas')).toBe(1); // the lights stayed up throughout
+    expect(count(log, 'create', 'snow') - count(log, 'dispose', 'snow')).toBe(1); // one snow, never two
+    engine.stop();
+  });
+
+  it('a winter that begins while the tab is hidden waits, paused, until it’s shown', async () => {
+    const { engine, log, doc } = setup({ at: new Date(2026, 10, 30, 23, 59, 30) });
+    engine.start();
+    doc.show('hidden');
+    await vi.advanceTimersByTimeAsync(40000); // past midnight, hidden
+    expect(what(log)).toEqual(['create snow', 'pause snow', 'activate snow']);
+    doc.show('visible');
+    expect(what(log).at(-1)).toBe('resume snow');
+    expect(count(log, 'create', 'snow')).toBe(1);
+    engine.stop();
+  });
+
+  it('turned off, Winter switches off by itself: Christmas comes without snow', async () => {
+    const { engine, log, p } = setup();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(6000);
+    p.set({ ...p.get(), experiences: { ...p.get().experiences, winter: { enabled: false } } });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState()).toMatchObject({ shown: ['christmas'], effects: [], units: { 'experience:christmas': 'active' } });
+    expect(what(log, 'snow').slice(-2)).toEqual(['deactivate snow', 'dispose snow']);
+    engine.stop();
+  });
+
+  it('a snow that fails to load leaves the homepage, and Christmas’s lights, as they are', async () => {
+    vi.setSystemTime(new Date(2026, 11, 24, 10, 0, 0));
+    const log = [];
+    const registry = createExperienceRegistry();
+    registerExperiences(registry, { christmas: () => fakeModule('christmas', log) });
+    const effects = createEffectRegistry();
+    effects.register({ id: 'snow', provides: SNOW_EFFECTS, interactions: SNOW_INTERACTIONS, load: () => fakeModule('snow', log, { fail: true }), configure: snowConfig });
+    const p = store(normalizeSeasonal({}));
+    const warn = vi.fn();
+    const engine = createSeasonalEngine({ registry, effects, prefs: { get: () => p.get(), subscribe: p.subscribe, set: () => {}, setOn: () => {} }, doc: fakeDocument(), warn });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(engine.getState().units).toEqual({ 'experience:christmas': 'active', 'effect:snow': 'failed' });
+    expect(engine.unitError('effect:snow')).toMatch(/failed to load/);
+    expect(warn).toHaveBeenCalled();
+    engine.stop();
+    expect(engine.getState().units).toEqual({});
   });
 
   it('Christmas on top of Winter Wonderland: one snow, the holiday’s look', async () => {
@@ -204,16 +302,29 @@ describe('the Seasonal Engine', () => {
     engine.stop();
   });
 
-  it('Manual: what the user chose, and the calendar never overrides it', async () => {
-    const { engine, log, p } = setup({ at: new Date(2026, 11, 25, 23, 59, 0), prefs: { mode: 'manual', manual: 'winter-wonderland' } });
+  it('Manual: the user’s choice stands in for the season; Christmas still comes and goes over it', async () => {
+    const { engine, log, p } = setup({ at: new Date(2026, 11, 26, 23, 59, 0), prefs: { mode: 'manual', manual: 'winter-wonderland' } });
     engine.start();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(engine.getState()).toMatchObject({ mode: 'manual', shown: ['winter-wonderland'] });
-    expect(what(log)).toEqual(['create snow', 'activate snow']);
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(engine.getState()).toMatchObject({ mode: 'manual', shown: ['winter-wonderland', 'christmas'], base: { source: 'manual' }, occasion: { source: 'calendar' } });
     await vi.advanceTimersByTimeAsync(3 * 3600 * 1000); // past midnight, and on
-    expect(engine.getState()).toMatchObject({ today: '2026-12-26', mode: 'manual', shown: ['winter-wonderland'] });
+    expect(engine.getState()).toMatchObject({ today: '2026-12-27', mode: 'manual', shown: ['winter-wonderland'], overlapping: [] });
     expect(p.get().mode).toBe('manual');
-    expect(log.some((e) => e.name === 'christmas')).toBe(false);
+    expect(count(log, 'create', 'snow')).toBe(1);
+    expect(what(log, 'christmas').slice(-2)).toEqual(['deactivate christmas', 'dispose christmas']);
+    engine.stop();
+  });
+
+  it('Manual in July: the season the user chose, then back to Automatic as it was', async () => {
+    const { engine, log, p } = setup({ at: new Date(2026, 6, 1, 9, 0, 0), prefs: { mode: 'manual', manual: 'winter' } });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(engine.getState()).toMatchObject({ mode: 'manual', choice: 'manual', manual: 'winter', shown: ['winter'], base: { source: 'manual', level: 1 }, season: { id: 'summer' } });
+    expect(log.find((e) => e.what === 'create').config.density).toBe(1);
+    p.set({ ...p.get(), mode: 'auto' });
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(engine.getState()).toMatchObject({ mode: 'auto', shown: [], units: {} });
+    expect(p.get().manual).toBe('winter'); // kept for next time
     engine.stop();
   });
 
@@ -223,7 +334,8 @@ describe('the Seasonal Engine', () => {
     expect(engine.preview('christmas')).toBe(true);
     expect(engine.preview('easter')).toBe(false);
     await vi.advanceTimersByTimeAsync(6000);
-    expect(engine.getState()).toMatchObject({ mode: 'preview', preview: 'christmas', today: '2026-07-01', occasion: { id: 'christmas', source: 'preview', level: 1 } });
+    // Christmas as it is here at Christmas: over Winter's snow, in the north.
+    expect(engine.getState()).toMatchObject({ mode: 'preview', preview: 'christmas', today: '2026-07-01', base: { id: 'winter', source: 'preview' }, occasion: { id: 'christmas', source: 'preview', level: 1 } });
     expect(what(log)).toEqual(['create christmas', 'activate christmas', 'create snow', 'activate snow']);
     expect(new Date().getMonth()).toBe(6);
     expect(p.get().mode).toBe('off');
@@ -265,28 +377,33 @@ describe('the Seasonal Engine', () => {
     engine.stop();
   });
 
-  it('dismiss: this year’s Christmas only (next year’s comes by itself); Manual goes back to Automatic', async () => {
+  it('dismiss: this Christmas and this winter only (next year’s come by themselves); Manual goes back to Automatic', async () => {
     const { engine, p } = setup({ prefs: { mode: 'manual', manual: 'christmas' } });
     engine.start();
     engine.dismiss();
-    expect(p.get()).toMatchObject({ mode: 'auto', snoozed: { christmas: '2026-12-15' } });
+    expect(p.get()).toMatchObject({ mode: 'auto', snoozed: { christmas: '2026-12-15', winter: '2026-12-01' } });
     expect(engine.getState().shown).toEqual([]);
     engine.stop();
-    // Next December, with the same settings.
+    // After Christmas, the winter stays off; next December, both come back.
+    const january = setup({ at: new Date(2027, 0, 10, 9, 0, 0), prefs: p.get() });
+    january.engine.evaluate();
+    expect(january.engine.getState().shown).toEqual([]);
     const next = setup({ at: new Date(2027, 11, 15, 9, 0, 0), prefs: p.get() });
     next.engine.evaluate();
-    expect(next.engine.getState().occasion.id).toBe('christmas');
+    expect(next.engine.getState().shown).toEqual(['winter', 'christmas']);
   });
 
   it('dismiss switches off what the user switched on; restore brings back today’s, or Winter Wonderland', async () => {
     const { engine, p } = setup({ prefs: ww(true) });
     engine.start();
+    expect(engine.wouldRestore('winter-wonderland')).toEqual(['christmas', 'winter']);
     engine.dismiss();
     expect(p.get().experiences['winter-wonderland'].on).toBe(false);
     expect(engine.getState().shown).toEqual([]);
     engine.restore('winter-wonderland');
     expect(p.get().snoozed).toEqual({});
-    expect(engine.getState().shown).toEqual(['christmas']); // Christmas is on today: no need for more
+    expect(engine.getState().shown).toEqual(['winter', 'christmas']); // the calendar's are on today: no need for more
+    expect(p.get().experiences['winter-wonderland'].on).toBe(false);
     engine.stop();
 
     const july = setup({ at: new Date(2026, 6, 1, 9, 0, 0), prefs: { mode: 'off' } });
@@ -420,6 +537,7 @@ describe('the Seasonal Engine', () => {
     expect(told.engine.getState().region).toMatchObject({ id: 'south', auto: true, from: { kind: 'holidays' } });
     expect(told.engine.getState().season).toMatchObject({ id: 'summer' });
     expect(told.engine.getState().occasion.id).toBe('christmas'); // the same Christmas, in summer
+    expect(told.engine.getState()).toMatchObject({ base: null, effects: [], shown: ['christmas'] }); // and no snow
     const unknown = setup({
       signals: () => {
         throw new Error('storage blocked');

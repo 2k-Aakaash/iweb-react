@@ -1,8 +1,16 @@
 # Seasonal Engine: experiences that come and go with the calendar
 
-iWeb changes with the year. An **experience** is something seasonal on the desktop: Christmas, with snow, lights on the Dock and a snowman in a Santa hat. The Seasonal Engine decides which experiences are on today, and runs what they need. It doesn't draw any of it itself.
+iWeb changes with the year. An **experience** is something seasonal on the desktop. The Seasonal Engine decides which experiences are on today, and runs what they need. It doesn't draw any of it itself.
 
-Christmas is the only full experience. **Winter Wonderland** (3.5's snow, on whenever the user switches it on) is registered as an experience too, so the two share one snow.
+There are three:
+
+- **Winter**, a season: snow on the wallpaper through the user's winter months, by their region's calendar (December to February in the north and in India, June to August in the south, never in the tropics).
+- **Christmas**, a holiday laid over whatever season it is: lights on the Dock, a countdown, greetings, and a Santa hat for the snowman wherever it's snowing. It brings no snow of its own.
+- **Winter Wonderland** (3.5's snow, on whenever the user switches it on), which takes the season's place while it's on.
+
+All three share one snow. So in December, the Northern Hemisphere and India get Winter with Christmas over it, and the Southern Hemisphere gets Christmas in summer, without snow. When Christmas ends, Winter carries on.
+
+The year has six kinds of season (spring, summer, autumn, winter, the monsoon and the dry season), and each region's calendar says which is when (see 13). Only Winter is built; the others are kinds a future experience can follow.
 
 The design rules:
 
@@ -11,7 +19,7 @@ The design rules:
 - **The homepage never names one either.** The Dynamic Island, Control Center and Settings show what the experience's data says (its days, its countdown, its own settings) and what each running effect adds through its registered UI parts (see 14).
 - **Only what's on is loaded.** With nothing seasonal on, the engine fetches no effect code and creates no canvas or WebGL context. It asks for no animation frames.
 - **One instance of each effect, ever.** Two experiences asking for snow get one snow.
-- **The user's choices win.** The calendar never overrides Manual or Off. Turning Christmas off in Control Center turns off this year's Christmas only.
+- **The user's choices win.** The calendar never overrides Off, or the season chosen in Manual. Turning Christmas off in Control Center turns off this year's Christmas only.
 
 ## Where things are
 
@@ -30,7 +38,7 @@ The design rules:
 | The engine | `src/libs/seasonal/engine.js` |
 | The user's choices (a stored pref) | `src/libs/seasonal/prefs.js` |
 | iWeb's engine: registrations, settings adapter, region signals, soundscape offer, hooks | `src/libs/seasonal/index.js` |
-| The experiences | `src/libs/seasonal/experiences/` (`christmas.js`, `winterWonderland.js`, `index.js`) |
+| The experiences | `src/libs/seasonal/experiences/` (`christmas.js`, `winter.js`, `winterWonderland.js`, `index.js`) |
 | The snow effect | `src/libs/winter/effectConfig.js` (config, main bundle); `src/components/winter/snowEffect.js` (provider, lazy); `src/libs/winter/` (the simulation: [WINTER.md](WINTER.md)) |
 | Christmas's decorations | `src/components/seasonal/christmas/` (`module.js`, `lights.js`), `src/styles/seasonal-christmas.css` (lazy) |
 | Mounting | `src/components/seasonal/SeasonalHost.jsx` (in `App.jsx`) |
@@ -114,7 +122,7 @@ The suggested tree had more files than the work needed. Modules were merged wher
 | `annual` | `start`, `end`: `{ month, day }`; `leapDay`: `'feb28'` or `'mar1'` | Christmas: 15–26 December. An end before the start crosses the new year (`12-20` to `01-05`). |
 | `range` | `start`, `end`: `'YYYY-MM-DD'` | A one-off event. |
 | `movable` | `rule`, `params`, `before`, `after` (days) | Easter (`rule: 'easter'`); "the last Monday in May" (`'nth-weekday'`, `{ month: 5, weekday: 1, n: -1 }`); any rule added with `registerRule`. |
-| `season` | `season`: a season id | "autumn" in the user's regional calendar (see 13). |
+| `season` | `season`: a kind of season, or one region's season by its id | `'winter'`: the user's winter, whatever their region calls it (see 13). `'post-monsoon'`: India's post-monsoon months only. |
 | `manual` | none | Never on by itself. Winter Wonderland is on while the user has it switched on. |
 
 - **An occurrence** is `{ start, end, main, key }`.
@@ -141,8 +149,9 @@ The suggested tree had more files than the work needed. Modules were merged wher
 - **Phases** set how far an experience has come each day, from 0 to 1:
   - They are keyframes, `{ at, level }`, `at` being a day reference.
   - The level is interpolated between keyframes.
-  - Christmas uses 0.4 on the 15th, 1 on the 24th and 25th, and 0.5 on the 26th.
-  - The level sets how many of the Dock's lights are lit and how thick the snow falls.
+  - Christmas uses 0.4 on the 15th, 1 on the 24th and 25th, and 0.5 on the 26th. Its level sets how many of the Dock's lights are lit.
+  - Winter uses 0.3 on its first day, 0.6 from its 15th day to its 8th-last, and 0.3 on its last: a light snow as it begins and ends.
+  - The snow falls as thick as the fuller of the two (see 5): Winter's 0.6 in mid-December, rising with Christmas to 1 on Christmas Eve.
 - **Date rules** give a movable schedule its date each year.
   - `registerRule(name, { find(year, params), check?(params), kind?, accuracy?, years?, note? })` adds one. It's checked, and the name must be new.
   - `kind`: `'computed'` (an algorithm) or `'table'` (a list of dates). `accuracy`: `'exact'` (always the day it's kept) or `'approximate'` (can be a day off in some years). `years`: `[from, to]`, the years it can answer for. `note`: what it is, in words. `ruleInfo(name)` reports all four.
@@ -212,12 +221,26 @@ The suggested tree had more files than the work needed. Modules were merged wher
   - The candidates are every experience that's enabled and fits the region, and that is either:
     - on by the calendar today, and not turned off for this occurrence, or
     - on a `manual` schedule and switched on by the user.
-  - They're sorted by priority, then by the occurrence that began most recently (a one-day occasion inside a longer one wins), then by id, so the answer never depends on registration order.
-- **One base and one occasion are shown,** each the first of its role.
-- **The rest are reported** as `overlapping`, so two holidays never fight over the homepage.
-- **Manual** shows only the experience the user chose. The calendar can't override it.
+  - They're sorted with what the user chose first (switched on by hand, chosen in Manual, previewed), then by priority, then by the occurrence that began most recently (a one-day occasion inside a longer one wins), then by id, so the answer never depends on registration order. So Winter Wonderland, switched on, shows in Winter's place, and Winter is reported as overlapping.
+- **One base and one occasion are shown,** each the first of its role. The base is the season (or the snow the user asked for); the occasion is a holiday laid over it.
+- **The rest are reported** as `overlapping` (with their role, in the engine's state), so two holidays never fight over the homepage.
+- **Manual** shows the experience the user chose in place of the calendar's choice of its kind:
+  - **A season** (or Winter Wonderland) stands in for today's season, whatever the date or the region; today's holidays still come over it on their days. Manual Winter in July is snow in July; on 25 December, it's Winter with Christmas.
+  - **A holiday** is shown whatever the date, over the season it comes in where the user is: today's while it's on, else the one on its next first day (or main day), chosen as Automatic would choose it then. Manual Christmas in July is Winter's snow with Christmas's lights in the north, and Christmas's lights alone in the south. What it brings follows the user's own choices: with Winter turned off, no snow; with Winter Wonderland on, theirs.
+  - It changes nothing the calendar goes by: back in Automatic, everything is as it was.
 - **Off** shows nothing.
-- **Preview** shows one experience for the session, whatever the mode and the date.
+- **Preview** is a Manual choice for the session, whatever the mode and the date.
+
+**Seasons and holidays, in December:**
+
+| Where | Shown | Snow |
+| --- | --- | --- |
+| Northern Hemisphere | Winter (from 1 December) + Christmas (15–26 December) | yes; it carries on after Christmas, to 28 February |
+| Southern Hemisphere | Christmas (it's summer: no seasonal experience is built for summer) | no |
+| India and South Asia | Winter + Christmas | yes |
+| The tropics | Christmas | no |
+
+Christmas never makes Winter come: a holiday is an occasion, and an occasion never brings a base in Automatic. Winter never needs Christmas either: it's on all winter, and stays when Christmas goes.
 
 ## 5. Composition (`compose`)
 
@@ -231,13 +254,14 @@ The occasion is laid over the base:
 | `level` | the highest of the two |
 | `from` | which experiences it came from |
 
-**Example:** Winter Wonderland (base) and Christmas (occasion) give:
+**Example:** Winter (base) and Christmas (occasion) give:
 
-- one snow (both ask for `snowfall`, and one provider draws it);
-- Christmas's lights and greeting;
-- the snowman's Santa hat (`visual.snowman`).
+- Winter's snow (Christmas has no effects of its own);
+- Christmas's lights, greeting, countdown and soundscape;
+- the snowman's Santa hat (Christmas's `visual.snowman`, which the snow reads);
+- the snow as thick as the fuller of the two levels.
 
-Christmas ends on the 27th, and the snow carries on with the snowman in his own hat.
+Christmas ends on the 27th, and Winter's snow carries on, never restarted, with the snowman in his own hat. Winter Wonderland under Christmas works the same way. In the south's summer there's no base, so the same Christmas is its lights alone: its `visual.snowman` is there, and nothing reads it.
 
 ## 6. The Atmosphere Engine: effects (`registry.js`, `frames.js`)
 
@@ -353,13 +377,14 @@ Everything but `create` and `dispose` is optional.
 
 ## 8. Manual overrides
 
-- **Modes** (Settings → Seasons): **Automatic** (the calendar), **Manual** (one experience the user chose, whatever the date) and **Off**.
-- **The calendar never overrides Manual or Off.** Back on Automatic, the calendar is evaluated again at once.
-- **Preview** shows an experience now, for this session: Christmas in July. It's never saved and doesn't change the clock. It ends with **End Preview** or a reload.
+- **Modes** (Settings → Seasons): **Automatic** (the calendar), **Manual** (the experience the user chose, whatever the date: see 4) and **Off**.
+- **The calendar never overrides Off, or the season chosen in Manual.** Holidays still come over a season chosen in Manual, on their own days. Back on Automatic, the calendar is evaluated again at once.
+- **Manual keeps the automatic state.** Choosing Manual changes only `mode` and `manual`: the region, each experience's switch, what's turned off for now and Winter Wonderland's switch are all as they were when the user goes back to Automatic. Their Manual choice is kept for next time.
+- **Preview** shows an experience now, for this session: Christmas in July (over Winter's snow in the north). It's never saved and doesn't change the clock. It ends with **End Preview** or a reload.
 - **Each experience** can be turned off in its own card (`experiences[id].enabled`) and has its own settings, drawn from its `options` (Christmas: **Lights on the Dock**).
-- **Control Center's Seasons switch and the island's** (`dismiss()`; their labels name what they turn off: "Turn off Christmas and Winter Wonderland", or "End the preview"):
+- **Control Center's Seasons switch and the island's** (`dismiss()`; their labels name what they turn off: "Turn off Christmas and Winter", or "End the preview"):
   - A preview just ends.
-  - Otherwise, each calendar experience on today is turned off **for this occurrence only** (`snoozed[id]` = its key): this year's Christmas, not next year's.
+  - Otherwise, each calendar experience on today is turned off **for this occurrence only** (`snoozed[id]` = its key): this year's Christmas, not next year's, and this winter, to its end (a season's key is its first day, so one winter is one occurrence across the new year).
   - Anything the user switched on is switched off.
   - Manual goes back to Automatic.
 - **Turning it back on** (`restore(fallback)`):
@@ -406,7 +431,7 @@ seasonal_settings (mirror iweb:seasonal)
 - **What's in the main bundle:**
   - the calendar, regions, schema, registries, resolver, units, clock, frame budget and engine;
   - the experience definitions (data), the prefs, the snow's config function, `SeasonalHost`, the island and the Seasons tile with the snow's line for them.
-  - None of it touches the GPU. Phase 00.5 added 5.5 kB to the main bundle (2.4 kB gzipped): the generic island and tile, the regions' tables, day references and the budget. `astro.js` isn't imported, so it isn't in any bundle.
+  - None of it touches the GPU. Phase 00.5 added 5.5 kB to the main bundle (2.4 kB gzipped): the generic island and tile, the regions' tables, day references and the budget. Phase 01.1 added 5.3 kB (1.6 kB with gzip -9): Winter's definition, the kinds of season, the regions' new registrations and the resolver's Manual rules. `astro.js` isn't imported, so it isn't in any bundle.
 - **What's fetched only while it's needed:**
   - Christmas's module and its CSS (4.9 kB and 2.4 kB);
   - the snow effect: the snow engine, its physics, renderer and controls (73 kB, 29 kB gzipped);
@@ -440,8 +465,9 @@ export const AUTUMN = {
   name: 'Autumn',
   description: 'Leaves drift across your wallpaper through the autumn months.',
   category: 'season',                                   // a base, priority 40
-  schedule: { type: 'season', season: 'autumn' },       // the user's own autumn: Sep–Nov in the north, Mar–May in the south
-  regions: ['north', 'south'],                          // India's calendar has no autumn: nothing, rather than the wrong season
+  schedule: { type: 'season', season: 'autumn' },       // the user's own autumn: Sep–Nov in the north, Mar–May in the south,
+                                                        // India's post-monsoon Oct–Nov; the tropics have none: nothing there
+  regions: ['all'],
   phases: [{ at: 0, level: 0.5 }, { at: 14, level: 1 }, { at: -7, level: 1 }, { at: -1, level: 0.4 }],
   effects: ['falling-leaves', 'wind'],
   interactions: ['leaf-kicking'],
@@ -464,13 +490,13 @@ registerExperiences(seasonalExperiences, {
 
 **4. What follows by itself:**
 
-- the engine turns Autumn on in the user's autumn, and off after it, every year, in either hemisphere;
-- Settings → Seasons lists it, with its switch, its status and a **Preview Autumn** button; Manual can choose it;
-- Halloween (an occasion) would compose over it.
+- the engine turns Autumn on in the user's autumn, and off after it, every year, in any region with one;
+- Settings → Seasons lists it, with its switch, its status (the dates of the user's autumn, or that their region has none) and a **Preview Autumn** button; Manual can choose it;
+- Halloween (an occasion) would compose over it. Winter is built exactly this way (`experiences/winter.js`), with the snow as its effect.
 
 **5. Test it** the way `resolver.test.js` tests its fixtures:
 
-- **Autumn** registers with its own effect, and follows each hemisphere.
+- **Autumn** registers with its own effect, and follows each region's autumn (India's post-monsoon included, the tropics' none).
 - **Halloween** composes over it.
 - **A festival of lights** on a movable date rule resolves on its dates in India.
 
@@ -535,31 +561,47 @@ seasonalEffects.register({
 
 ## 13. Defining a regional calendar (`regions.js`)
 
-A region is data: its seasons, each an `annual` range, together covering every day of the year exactly once, 29 February included. `registerRegion` checks that and throws otherwise.
+A region is data: its seasons, each an `annual` range, together covering every day of the year exactly once, 29 February included. `registerRegion` checks that and throws otherwise. `seasonsFrom` builds the seasons from the day each one starts, each running to the day before the next, so the year is always whole:
 
 ```js
 registerRegion({
   id: 'tropical-wet-dry',
   name: 'Wet and dry seasons',
   description: 'The wet season from May to October, the dry season from November to April.',
-  seasons: [
-    { id: 'wet', name: 'Wet season', schedule: { type: 'annual', start: { month: 5, day: 1 }, end: { month: 10, day: 31 } } },
-    { id: 'dry', name: 'Dry season', schedule: { type: 'annual', start: { month: 11, day: 1 }, end: { month: 4, day: 30 } } },
-  ],
+  seasons: seasonsFrom([
+    { id: 'wet', name: 'Wet season', kind: 'monsoon', start: '05-01' },
+    { id: 'dry', name: 'Dry season', kind: 'dry', start: '11-01' },
+  ]),
 });
 ```
 
+**Kinds of season.** Every season is one of iWeb's six kinds (`SEASON_KINDS`: `spring`, `summer`, `autumn`, `winter`, `monsoon`, `dry`), or of none (`kind: null`). The kind is what a seasonal experience follows: `{ type: 'season', season: 'winter' }` is on in any region's winter, whatever that region calls it, so Winter is defined once for every region. A season named after a kind (`id: 'winter'`) is that kind; `registerRegion` refuses one that says otherwise. Two seasons of the same kind in a row are one occurrence (an early and a deep winter make one winter); naming a season by its own id (`'post-monsoon'`) follows just that one.
+
 - **Built in** (each season an `annual` range; together they cover every day once):
 
-| Region | Seasons | Where |
+| Region | Seasons (kind) | Where |
 | --- | --- | --- |
-| Northern Hemisphere | winter Dec–Feb, spring, summer Jun–Aug, autumn | the temperate north, and any country not listed below |
-| Southern Hemisphere | summer Dec–Feb, autumn, winter Jun–Aug, spring | Argentina, Australia, Chile, New Zealand, South Africa, Uruguay… |
-| India and South Asia | winter Dec–Feb, summer Mar–May, monsoon Jun–Sep, post-monsoon Oct–Nov | India, Pakistan, Nepal, Bhutan, Bangladesh |
-| Northern Tropics | dry Nov–Apr, wet May–Oct | Mexico, Central America and the Caribbean, West Africa, mainland South-east Asia, the Philippines |
-| Southern Tropics | wet Nov–Apr, dry May–Oct | Brazil, Indonesia, Bolivia, northern Australia, southern Africa's tropics, the South Pacific |
-| Equatorial Monsoon | north-east monsoon Dec–Feb, inter-monsoon Mar–Apr, south-west monsoon May–Sep, inter-monsoon Oct–Nov | Sri Lanka, the Maldives, Malaysia, Singapore, Brunei |
-| East Africa | dry Jan–Feb, long rains Mar–May, cool dry Jun–Sep, short rains Oct–Dec | Kenya, Uganda, Tanzania, Rwanda, Burundi, Somalia |
+| Northern Hemisphere | winter Dec–Feb, spring Mar–May, summer Jun–Aug, autumn Sep–Nov | the temperate north, and any country not listed below |
+| Southern Hemisphere | summer Dec–Feb, autumn Mar–May, winter Jun–Aug, spring Sep–Nov | Argentina, Australia, Chile, New Zealand, South Africa, Uruguay… |
+| India and South Asia | winter Dec–Feb, summer Mar–May, monsoon Jun–Sep, post-monsoon Oct–Nov (autumn) | India, Pakistan, Nepal, Bhutan, Bangladesh |
+| Northern Tropics | dry Nov–Apr (dry), wet May–Oct (monsoon) | Mexico, Central America and the Caribbean, West Africa, mainland South-east Asia, the Philippines |
+| Southern Tropics | wet Nov–Apr (monsoon), dry May–Oct (dry) | Brazil, Indonesia, Bolivia, northern Australia, southern Africa's tropics, the South Pacific |
+| Equatorial Monsoon | north-east monsoon Dec–Feb (monsoon), inter-monsoon Mar–Apr (none), south-west monsoon May–Sep (monsoon), inter-monsoon Oct–Nov (none) | Sri Lanka, the Maldives, Malaysia, Singapore, Brunei |
+| East Africa | dry Jan–Feb (dry), long rains Mar–May (monsoon), cool dry Jun–Sep (dry), short rains Oct–Dec (monsoon) | Kenya, Uganda, Tanzania, Rwanda, Burundi, Somalia |
+
+- **India's post-monsoon months are its autumn** (Sharad, in India's six seasons), on a national baseline. Tamil Nadu's own rains come with the north-east monsoon from October; a state calendar can say so for its places (below) without changing the national one.
+- **Not every tropical country has the same wet months:** the Northern and Southern Tropics are wet in opposite halves of the year, the equatorial regions have two monsoons, and East Africa two rainy seasons. Between the equatorial monsoons, the months are of no kind, so no seasonal experience claims them.
+
+**More calendars** are registrations, not changes to the engine:
+
+| To add | How |
+| --- | --- |
+| A region | `registerRegion({ id, name, seasons })`; it's in Settings' Region list at once |
+| A country's calendar | `countries: ['LK']` (ISO 3166-1): `detectRegion` and `regionForCountry` use it there before the built-in tables |
+| A state's or province's | `subdivisions: ['IN-TN']` (ISO 3166-2): used for places in it before their country's, given a `subdivision` signal (see Limits) |
+| The user's own dates | `seasonsFrom([{ id, name, kind?, start: 'MM-DD' }, …])` for the seasons; `registerRegion(def, { replace: true })` when they change them |
+
+A code can belong to one registered region at a time; `replace` releases the old ones. Everything is checked as the built-ins are: the kinds, the codes, and that the year is covered once.
 
 - **These are calendar seasons, not weather.** Winter is the months a region calls winter, whatever the forecast says. The tropical regions were added because four seasons are wrong there, and wet and dry seasons are what people keep. They follow the climate's usual months; a region's actual rains vary from year to year, and the engine doesn't follow them.
 - **Holidays don't depend on the region.** Christmas is on the same dates everywhere. A region only decides which season it is, and so which seasonal experiences fit.
@@ -592,6 +634,8 @@ registerRegion({
 - **Checked against real places.** Over GeoNames' 34,304 cities of 15,000 people or more (used as test data only, not shipped), the map gives every city the same region as its country does. A test keeps a table of cities, overseas territories (with their own and their country's codes) and the border towns from the audit.
 - **Limits.**
   - A country spanning several climates gets, by its code alone, the one most of its people live in; a city is more precise and can differ (Darwin, Monterrey). Only one signal is used at a time, so these never contradict each other at once.
+  - No state calendar ships, and `signals()` doesn't pass a `subdivision` yet: the Weather lookups would need to keep the state they already return. `detectRegion` takes one, and it's tested.
+  - There's no Settings UI for the user's own dates yet; the engine side (`seasonsFrom`, `replace`) is in place and tested.
   - The map is an outline, not a survey: for a city saved without a country, a town right on a border (Goma and Gisenyi, Moyale, Pedro Juan Caballero and Ponta Porã) can land on either side. Searching the city again saves its country.
   - The user can always choose a region instead, and Settings shows what Automatic went by and what it found, even with a region chosen ("Automatic would use India and South Asia, by your holiday country in Calendar (India)").
 
@@ -609,7 +653,7 @@ The greeting, the Dynamic Island, Control Center and Settings show any experienc
 
 - **The island** shows the experience on top that has `island` data (the occasion's, else the base's) while Seasons → Show in the Dynamic Island is on, no song plays and Atmosphere isn't on it. Its line is, in order: an effect's urgent line (paused, a snowman going up), the experience's own (its day, the days until its countdown day, "Preview"), an effect's ordinary line ('Snowing'), and otherwise "On until 26 December" or "On". It waits until what's on has loaded, so the line doesn't change a moment after it appears. Its buttons: the experience's controls (Control Center's module), the effects' own, and turning it off.
 - **An experience with no effects** still gets the island, the tile, the module and its Settings card, from its data alone. `island.test.js` checks this with one.
-- **The tile and the module** are on while any experience is. Their switch says what it does ("Turn off Christmas and Winter Wonderland"; off, "Turn on Christmas", or Winter Wonderland when the calendar has nothing on). The tile keeps the id it had as Snow (`winter`), so a Control Center arrangement saved in 3.5 keeps it.
+- **The tile and the module** are on while any experience is. Their switch says what it does ("Turn off Christmas and Winter"; off, "Turn on Christmas and Winter", or Winter Wonderland when the calendar has nothing on). The tile keeps the id it had as Snow (`winter`), so a Control Center arrangement saved in 3.5 keeps it.
 - **A part is a hook or a component, never per-frame state.** The snow's parts read its settings and its status store, which the snow writes only when something changes (a snowman finished), never per frame.
 - **Adding an effect's parts:** write them beside the effect, and add one line to each registry it has something for. A part it doesn't have is simply absent: no empty card, no empty button.
 
@@ -619,16 +663,16 @@ The greeting, the Dynamic Island, Control Center and Settings show any experienc
 
 | Card | Controls |
 | --- | --- |
-| Seasonal experiences | Automatic / Manual / Off, what's on now (and an occasion also on today that isn't shown), Manual's choice, Preview (one button per calendar experience) and End Preview |
-| General (every experience and effect) | Region (Automatic, naming the region it found; the hint says what it went by, and with a region chosen, what Automatic would use), Animations, Interactions, Show in the Dynamic Island, Show in Control Center, Suggest soundscapes |
-| One card per experience (from the registry) | Calendar ones (Christmas): on or off, its status, its own settings from `options` (Lights on the Dock), Play its soundscape. Ones switched on by hand (Winter Wonderland): on or off, its own settings |
-| One section per registered effect that has settings (`settingsParts.js`) | The snow's: **Snow** (while something on has snow, "For Christmas and Winter Wonderland." and what each control does; otherwise "Nothing that's on now has snow. These are for …, and take effect the next time one of them is on." and no descriptions of snow that isn't there), Snowfall, Wind, Snow settling, Depth of field, Close flakes in front, Pause; **Where Snow Settles**; **Playing in the Snow**; **Your Snow Scene** (Remove Snowman, Clear Snow, Reset) |
+| Seasonal experiences | Automatic / Manual / Off; what's on now ("On now: Christmas, until 26 December, and Winter, until 28 February."; also a holiday on today that isn't shown, or a season the user's snow shows in place of); Manual's choice ("Showing Winter Wonderland, as you chose, with Christmas."; its hint says holidays still come on their days, and a holiday chosen comes with its season); Preview (one button per calendar experience: Christmas, Winter) and End Preview |
+| General (every experience and effect) | Region (Automatic, naming the region it found; the hint says what it went by, and with a region chosen, what Automatic would use); **Season**: the region's season now and until when ("Winter, until 28 February"), and the next ("Then Spring, from 1 March."); Animations, Interactions, Show in the Dynamic Island, Show in Control Center, Suggest soundscapes |
+| One card per experience (from the registry) | Calendar ones (Christmas, Winter): on or off, its status (Winter's gives its dates in the user's region, or says the region has no winter), its own settings from `options` (Lights on the Dock), Play its soundscape. Ones switched on by hand (Winter Wonderland): on or off (it shows in place of the season's own), its own settings |
+| One section per registered effect that has settings (`settingsParts.js`) | The snow's: **Snow** (while something on has snow, "For Winter and Winter Wonderland." and what each control does; otherwise "Nothing that's on now has snow. These are for …, and take effect the next time one of them is on." and no descriptions of snow that isn't there), Snowfall, Wind, Snow settling, Depth of field, Close flakes in front, Pause; **Where Snow Settles**; **Playing in the Snow**; **Your Snow Scene** (Remove Snowman, Clear Snow, Reset) |
 | Performance | Quality: Automatic, Low, Balanced, High, Ultra, for every effect; what the frame budget is doing now (each running effect's level, the last change and why) |
 
 **Why the cards are arranged this way:**
 
 - **Global settings first, then each experience, then each effect.** A setting that applies to everything is in General; a setting of one experience is on its card; a setting of one effect is in that effect's section, which comes from its registration.
-- **The snow's controls are shared, not Christmas's own.** The spec's Christmas controls (intensity, accumulation, interactive snow, the snowman, wind, reset) are the snow's. The snow is one effect used by Christmas and Winter Wonderland, so its controls appear once.
+- **The snow's controls are shared, not Christmas's own.** The spec's Christmas controls (intensity, accumulation, interactive snow, the snowman, wind, reset) are the snow's. The snow is one effect, brought by Winter and Winter Wonderland and dressed by Christmas, so its controls appear once. They're the same settings as before (`winter_settings`), so nothing the user set changes.
 - **Every control works.** No card exists for a season that isn't built.
 
 ## Performance, measured
@@ -688,28 +732,46 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 
 **Not measured:** the frame hitches beyond the probe above, and a side-by-side snow comparison of v3.5 and v3.6 under load (the experiments were cut short). Nothing from them is claimed here.
 
+### Phase 01.1 (Winter and the regional calendar), against v3.6.1
+
+**Conditions:** the same machine and settings as above. The production builds were this phase and v3.6.1 (`8a22d1c`). Each case was loaded on 25 December, interleaved in 4 rounds with the order rotated each round. Each figure is the median of a ~50 s passive window after a 15 s settle, as % of one core.
+
+- **n:** 4, except Winter on its own, which has 3. Its first run overlapped with a build in the served folder and was excluded.
+
+| Case | Main thread % | GPU process % | Draws/s |
+| --- | --- | --- | --- |
+| North, Christmas day: v3.6.1 / this phase | 5.27 / 5.52 | 16.5 / 16.6 | 25 / 25 |
+| Winter Wonderland: v3.6.1 / this phase | 4.64 / 4.78 | 15.2 / 16.0 | 25 / 25 |
+| Winter alone (this phase) | 5.01 | 15.2 | 25 |
+| South, Christmas day: v3.6.1 (snow) / this phase (no snow) | 5.90 / 3.29 | 18.3 / 4.3 | 25 / 9 |
+| Off: v3.6.1 / this phase | 2.54 / 2.52 | 2.4 / 2.3 | 0 / 0.3 |
+
+- **Snow costs the same as before:** every snow case is within the run-to-run spread.
+- **The south's December no longer loads snow.**
+- **No long tasks or page errors** in any run. The full table is in `PHASE_01_1_IMPLEMENTATION_REPORT.md`.
+
 
 ## Testing
 
-**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 17 files, 261 tests, with no browser:
+**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 17 files, 289 tests, with no browser:
 
 | File | Covers |
 | --- | --- |
 | `calendar.test.js` (32) | Christmas on the 15th, 24th and 25th; off on the 14th and after the 26th; next year; ranges across the new year; leap years and 29 February; time zones (the same instant on different dates); local midnight; Easter and nth weekdays; day references (`'MM-DD'` in either year, offsets, `'main±N'`); date rules' kind, accuracy and years (none outside them), tables; phases; invalid schedules |
 | `astro.test.js` (15) | new and full moons, solstices and equinoxes against published instants; ΔT; the ranges refused; Lunar New Year 2020–2033; the gap between an astronomical instant and the Indian holidays' published dates |
-| `regions.test.js` (14) | the seven calendars cover the year once; a new region; invalid regions; countries; places, including the tropics' exceptions; a Weather place by its own country; territories by where they are; a country and its cities agreeing, for every country the Calendar offers; South Asia's neighbours and borders; detection never from nothing |
+| `regions.test.js` (23) | the seven calendars cover the year once; a new region; invalid regions; countries; places, including the tropics' exceptions; a Weather place by its own country; territories by where they are; a country and its cities agreeing, for every country the Calendar offers; South Asia's neighbours and borders; detection never from nothing; the six kinds and every region's seasons' kinds (India's post-monsoon its autumn, the inter-monsoon none); following a kind or one season by id; two seasons of one kind as one occurrence; the next season and the next time a kind comes; samples with a 29 February; `seasonsFrom`; a state's calendar for its places only; a country's calendar first, changed and moved with `replace`; malformed calendars refused |
 | `registry.test.js` (18) | validation errors listed together; code and unknown fields refused; defaults; named days, the island and options checked against the schedule; duplicates; effect providers, one per effect, and what they need from the budget; `plan` skipping unknown effects |
-| `resolver.test.js` (19) | nothing on; Christmas only; overlapping experiences and priority; base with occasion; `replace`; Manual; Off; preview; turned off for this occurrence; regions; the extensibility fixtures (Autumn with its own effect in both hemispheres, Halloween over Autumn, a festival of lights on a movable rule in India) |
+| `resolver.test.js` (28) | nothing on; Christmas over Winter in the north and India, without snow in the south and the tropics; Winter carrying on after Christmas; Winter Wonderland in Winter's place; overlapping experiences and priority; `replace`; each experience off on its own; turned off for this occurrence (a winter across the new year); Manual: a season standing in for today's with holidays over it, a holiday over its own day's season, the automatic state untouched; Off; previews; what's next in each hemisphere; Winter in each region, across the new year, on 29 February, never in the tropics, its phases, following a region change; the extensibility fixtures (Autumn by each region's autumn, India's post-monsoon included; Halloween over Autumn; a festival of lights on a movable rule in India) |
 | `composition.test.js` (14) | with experiences made up for it: countdowns and greetings across the new year and in a leap year; the user's midnight; a movable festival's countdown across the new year; a base and an occasion together; overlapping occasions; options reaching the module; services; `html[data-season]` through arrival, leaving, a failure and stop; Reduce Motion |
 | `units.test.js` (12) | first start; leaving; asked again while leaving; dropped while waiting or loading; a failed load or start; pause and resume; dispose; one instance only |
 | `budget.test.js` (10) | one effect: the snow's own manager, frame for frame, over 12,000 frame times; several: the costliest steps down first, and says so; an idle effect never lowered for another's frames; a chosen quality never lowered; the ceiling; each effect's frame rates; leaving |
 | `frames.test.js` (11) | one browser frame for every effect; withdrawing the request; a failing callback; each effect's cost; an idle effect costing nothing; followers: only in drawn frames and no more often than asked, no frames of their own while the snow draws, a frame of their own with no snow or a stalled one, withdrawn, failing |
 | `clock.test.js` (4) | the midnight check, a time zone change, the tab shown again, stop |
 | `prefs.test.js` (13) | defaults; a reload; the first frame before iWebDB answers; invalid and corrupted values, field by field; a hand-edited backup; versions; per-experience overrides; a failed write; backups; what carries over from 3.5 |
-| `engine.test.js` (21) | nothing loaded before start, and only one daily timer on an ordinary day; Christmas Eve (lights first, then the snow); day-by-day updates without restarts; arriving at midnight and leaving after the 26th; Christmas over Winter Wonderland (one snow); Manual; preview in July; turning off mid-Christmas; many quick on/offs leaving one of each, or none; dismiss and restore; the snow following its settings; a hidden tab; transition types; a failed module; stop giving everything back; the region, chosen or detected |
-| `homepage.test.js` (8) | iWeb's own engine: what's registered, the greeting, the island's data, which effects are running and who uses them, the Settings status words |
+| `engine.test.js` (28) | nothing loaded before start, and only one daily timer on an ordinary day; the season and the next in the state; Christmas Eve (lights first, then the snow); day-by-day updates without restarts; Winter arriving at midnight on 1 December (one unit) and leaving on 1 March; Christmas arriving over the falling snow and leaving it falling, the snow never restarted; a region change taking the snow away and back, the lights staying up; a winter beginning in a hidden tab; Winter turned off on its own; the snow failing to load, the lights carrying on; Christmas over Winter Wonderland (one snow); Manual, in December and in July, and back to Automatic; preview in July; turning off mid-Christmas; many quick on/offs leaving one of each, or none; dismiss and restore; the snow following its settings; a hidden tab; transition types; a failed module; stop giving everything back; the region, chosen or detected |
+| `homepage.test.js` (9) | iWeb's own engine: what's registered (Christmas with no snow of its own), the greeting, the island's data (Winter's after Christmas, nothing in the south's summer), which effects are running and who uses them, where a calendar experience stands (Winter's dates by region), and Settings' words: what's on, what Manual and a preview show, the season and the next |
 | `lights.test.js` (8) | the Dock lights' twinkle: one paused animation per lit bulb (0.38 to 1, no inline style), about 8 times a second in the snow's drawn frames, every 100 ms with no snow; resting when still, aside, hidden, going out and disposed; still where Web Animations aren't there |
-| `island.test.js` (9) | the island for an experience with no effects; its named day; waiting while loading; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon |
+| `island.test.js` (11) | the island for an experience with no effects; its named day; waiting while loading; Winter's after Christmas; Christmas in the south's summer, with no snow; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon |
 | `engineStart.test.js` (1) | a snow start that fails part-way gives back its seat in the frame budget and its canvases |
 | `winter.test.js` (52) | the snow's own: its config, physics, quality profiles and prefs ([WINTER.md](WINTER.md)) |
 
@@ -718,4 +780,5 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 - Christmas Eve: snow, the lights and the greeting; the island collapsed, hovered and expanded; the Seasons tile and module; Settings → Seasons.
 - Winter Wonderland in July; snowfall paused; the island turned off; Seasonal experiences off; Lights on the Dock set to Warm White, Off and Colourful from Settings.
 - Every date from the 14th to the 27th, and a year later; three time zones at one instant; midnight on the 26th, on a running clock; a preview in July; the snowman kept across a reload and after Christmas; themes untouched.
+- Phase 01.1, on 25 December in a dev server, driving the app's own modules (16 checks, all passed): Winter with Christmas in the north (one snow unit, the lights, `data-season="winter christmas"`, the Fireside offer); the region changed live to the south (the snow gone, the same light string still up) and back (the same number of snow canvases); twelve quick region changes (one snow, the same lights); Winter turned off and on; Manual Winter Wonderland with Christmas over it, and back to Automatic; a preview of Winter; a hidden tab drawing no seasonal frames, then resuming; Off giving everything back; starting in the south (the snow's code never fetched); starting with Off (nothing seasonal fetched or drawn); the snow's chunk failing to load (the homepage and the lights carry on). No page errors.
 - The benchmarks: see Performance, measured, above.

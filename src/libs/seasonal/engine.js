@@ -22,7 +22,7 @@
 import { DEFAULT_TRANSITIONS, optionValues } from './schema.js';
 import { dayIn, dayNumber, localDate, sameDate, toISO } from './calendar.js';
 import { candidates, nextExperience, resolveExperiences } from './resolver.js';
-import { detectRegion, getRegion, seasonOn } from './regions.js';
+import { detectRegion, getRegion, kindName, seasonAfter, seasonOn } from './regions.js';
 import { createUnits } from './units.js';
 import { watchDay } from './clock.js';
 
@@ -31,6 +31,25 @@ const own = (prefs, id) => (isObject(prefs.experiences?.[id]) ? prefs.experience
 // A transition of type 'none' is instant: no duration, no delay.
 const instant = (side) => side?.type === 'none';
 const MODULE = 'experience:';
+
+/**
+ * The region's season on `date`, for Settings: { id, name, kind, kindName, until, next }. `name`
+ * is the region's own (Post-monsoon), `kindName` the kind of season it is (Autumn), or null for a
+ * season of no kind; `next`: the season after it, { id, name, kind, start }.
+ */
+function seasonState(regionId, date) {
+  const season = seasonOn(regionId, date);
+  if (!season) return null;
+  const next = seasonAfter(regionId, date);
+  return {
+    id: season.id,
+    name: season.name,
+    kind: season.kind,
+    kindName: kindName(season.kind),
+    until: toISO(season.end),
+    next: next && { id: next.id, name: next.name, kind: next.kind, start: toISO(next.start) },
+  };
+}
 
 /**
  * What the homepage needs to know about a shown experience, from its data and today's date:
@@ -223,7 +242,6 @@ export function createSeasonalEngine({
     if (!current) return;
     markPage();
     const { p, date, region, res } = current;
-    const season = seasonOn(region.id, date);
     const next = nextExperience({ registry, date, prefs: p, region: region.id });
     const base = summary(res.base, date);
     const occasion = summary(res.occasion, date);
@@ -241,11 +259,12 @@ export function createSeasonalEngine({
         from: region.from,
         detected: { id: region.detected.id, name: getRegion(region.detected.id)?.name ?? region.detected.id, from: region.detected.from },
       },
-      season: season ? { id: season.id, name: season.name, until: toISO(season.end) } : null,
+      season: seasonState(region.id, date),
       base,
       occasion,
       shown: res.shown.map((e) => e.id),
-      overlapping: res.overlapping.map((id) => ({ id, name: registry.get(id)?.name ?? id })),
+      // On today too, but not shown: a second holiday, or a season under snow the user chose.
+      overlapping: res.overlapping.map((id) => ({ id, name: registry.get(id)?.name ?? id, role: registry.get(id)?.role ?? null })),
       // Today's greeting: the occasion's, or the base's.
       greeting: occasion?.day?.greeting || base?.day?.greeting || null,
       effects: res.composed.effects,

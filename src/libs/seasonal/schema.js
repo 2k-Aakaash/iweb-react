@@ -9,7 +9,7 @@
 // and never promises something nothing reads.
 
 import { checkDayRef, checkPhases, checkSchedule, dayIn, hasMain, isLeapYear, sampleOccurrences, usesMain, within } from './calendar.js';
-import { getRegion, listRegions } from './regions.js';
+import { getRegion, listRegions, seasonSamples } from './regions.js';
 
 /**
  * Categories, with the role an experience of that kind plays and its default priority.
@@ -104,14 +104,11 @@ function checkTransitions(t) {
 // Occurrences to check a day reference against (calendar.js sampleOccurrences): an annual
 // schedule's in three years (one of them with a 29 February), a one-off's own, a movable date's
 // in the years its rule can find. A season's are each region's (that the experience is for)
-// that has the season, since its dates depend on the region.
+// that has the season (a kind, or a season's own id), since its dates depend on the region.
 function samplesFor(schedule, regions) {
   if (schedule?.type !== 'season') return sampleOccurrences(schedule);
   const ids = !regions || regions.includes('all') ? listRegions().map((r) => r.id) : regions;
-  return ids.flatMap((id) => {
-    const s = getRegion(id)?.seasons.find((x) => x.id === schedule.season);
-    return s ? sampleOccurrences(s.schedule) : [];
-  });
+  return ids.flatMap((id) => seasonSamples(id, schedule.season));
 }
 
 // '02-29' is absent in a year without one, so it only has to be within the occurrences that

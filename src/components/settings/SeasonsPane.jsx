@@ -5,7 +5,7 @@ import { controlsPref } from '../../libs/controlcenter/ccPrefs';
 import { MODES, QUALITIES, seasonalPref, setExperience, setSeasonal } from '../../libs/seasonal/prefs';
 import { listRegions } from '../../libs/seasonal/regions';
 import { optionValues } from '../../libs/seasonal/schema';
-import { dayLabel, seasonalSummary } from './seasonsText';
+import { dayLabel, seasonText, seasonalSummary } from './seasonsText';
 import { Select, Switch } from './seasonsControls';
 import { SETTINGS_PARTS } from '../seasonal/settingsParts';
 import {
@@ -68,7 +68,10 @@ function Options({ config, own }) {
   });
 }
 
-/** A card for an experience the calendar brings (Christmas). */
+/**
+ * A card for an experience the calendar brings: a holiday on its dates (Christmas), or a season
+ * in the region's (Winter).
+ */
 function CalendarExperience({ config, state, p }) {
   const own = p.experiences[config.id] || {};
   const enabled = own.enabled ?? config.enabled;
@@ -76,16 +79,25 @@ function CalendarExperience({ config, state, p }) {
   const shown = state.shown.includes(config.id);
   const key = (suffix) => `exp-${config.id}-${suffix}`;
   const md = ({ month, day }) => dayLabel(`2024-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
-  const schedule = config.schedule.type === 'annual' ? `${md(config.schedule.start)} to ${md(config.schedule.end)}` : null;
+  const season = config.schedule.type === 'season';
+  // When it comes: a holiday's own dates; a season's, this year or next, by the region's calendar.
+  let schedule = null;
+  if (config.schedule.type === 'annual') schedule = `${md(config.schedule.start)} to ${md(config.schedule.end)}`;
+  else if (season && cal?.start) schedule = `${dayLabel(cal.start)} to ${dayLabel(cal.end)}`;
+  const absent = season && !cal?.start; // the region's calendar has no such season
+  const lower = config.name.toLowerCase();
+  const overlap = state.overlapping.find((o) => o.id === config.id);
 
   let status;
   if (shown && state.mode === 'preview') status = 'Previewing now.';
   else if (shown) status = cal?.on ? `On now, until ${dayLabel(cal.end)}.` : 'On now.';
+  else if (absent) status = `Your region (${state.region.name}) has no ${lower}, so it doesn’t come by itself. Manual can still show it.`;
   else if (!enabled) status = `Off. Turned on, it comes by itself every year${schedule ? `, from ${schedule}` : ''}.`;
-  else if (cal?.snoozed) status = 'Turned off for this year: it comes back next time by itself.';
+  else if (cal?.snoozed) status = `Turned off for this ${season ? lower : 'year'}: it comes back next time by itself.`;
   else if (state.choice === 'off') status = 'Seasonal experiences are off.';
-  else if (state.choice === 'manual') status = `Manual is showing ${state.base?.name || state.occasion?.name || 'something else'}.`;
-  else if (state.overlapping.some((o) => o.id === config.id)) status = `On today too, but ${state.occasion?.name || 'another occasion'} is showing.`;
+  else if (state.choice === 'manual') status = `Manual is showing ${seasonalExperiences.get(state.manual)?.name || 'something else'}.`;
+  else if (overlap?.role === 'base') status = `On today too, but ${state.base?.name || 'something else'} is showing in its place.`;
+  else if (overlap) status = `On today too, but ${state.occasion?.name || 'another holiday'} is showing.`;
   else if (cal?.start) status = `Comes on ${dayLabel(cal.start, true)}.`;
 
   return (
@@ -95,7 +107,8 @@ function CalendarExperience({ config, state, p }) {
         <Switch id={key('on')} label={config.name} checked={enabled} onChange={(v) => setExperience(config.id, { enabled: v })} />
         <div className="settings-row-hint">
           {config.description}
-          {schedule ? ` Every year, by your own calendar date.` : ''}
+          {config.schedule.type === 'annual' ? ' Every year, by your own calendar date.' : ''}
+          {season ? ' Every year, by your region’s calendar.' : ''}
         </div>
         {status && (
           <div className="settings-row seasons-status-row">
@@ -127,7 +140,7 @@ function ManualExperience({ config, p, showInCc }) {
       <div className="settings-group-card-title">{config.name}</div>
       <div className="settings-group-card">
         <Switch id={`exp-${config.id}-on`} label={config.name} checked={checked} onChange={turn} />
-        <div className="settings-row-hint">{config.description} With it on, a holiday still brings its own touches on top.</div>
+        <div className="settings-row-hint">{config.description} While it’s on, it shows in place of the season’s own, and a holiday still brings its own touches on top.</div>
         <Options config={config} own={p.experiences[config.id] || {}} />
       </div>
     </>
@@ -171,6 +184,7 @@ export default function SeasonsPane() {
   const source = regionSource(detected?.from);
   const regions = listRegions();
   const previewing = state.mode === 'preview';
+  const season = seasonText(state);
   const active = activeProviders(state);
   const effectParts = seasonalEffects.list().filter((provider) => SETTINGS_PARTS[provider.id]);
 
@@ -202,8 +216,8 @@ export default function SeasonsPane() {
           />
         )}
         <div className="settings-row-hint">
-          {p.mode === 'auto' && 'Automatic follows the calendar: each experience comes on its days and goes by itself, every year.'}
-          {p.mode === 'manual' && 'Manual shows what you choose, whatever the date, until you change it.'}
+          {p.mode === 'auto' && 'Automatic follows the calendar: the seasons by your region’s, holidays on their own days, each coming and going by itself, every year.'}
+          {p.mode === 'manual' && 'Manual shows what you choose, whatever the date, until you change it. Holidays still come on their own days; a holiday you choose comes with its season where you are.'}
           {p.mode === 'off' && 'Nothing seasonal is shown, and nothing for it runs.'}
         </div>
         <div className="settings-row">
@@ -233,8 +247,14 @@ export default function SeasonsPane() {
           ]}
           onChange={(v) => setSeasonal({ region: v })}
         />
+        {season && (
+          <div className="settings-row">
+            <span className="settings-label">Season</span>
+            <span className="settings-value">{season.now}</span>
+          </div>
+        )}
         <div className="settings-row-hint">
-          {state.season ? `${state.season.name} here, until ${dayLabel(state.season.until)}. ` : ''}
+          {season?.next ? `Then ${season.next}. ` : ''}
           {regionHint}
           {' '}The region sets the seasons; holidays keep their own dates. iWeb never asks for your location for this.
         </div>

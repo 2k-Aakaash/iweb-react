@@ -16,6 +16,8 @@ function iweb() {
 }
 const resolve = (registry, iso, p = prefs(), extra = {}) => resolveExperiences({ registry, date: d(iso), prefs: p, region: 'north', ...extra });
 const ids = (res) => res.shown.map((e) => e.id);
+const SNOW = ['snowfall', 'snow-accumulation'];
+const TROPICS = ['tropical-north', 'tropical-south', 'equatorial', 'east-africa'];
 
 describe('which experiences are on', () => {
   it('nothing on an ordinary day: the homepage as it always is', () => {
@@ -24,27 +26,63 @@ describe('which experiences are on', () => {
     expect(res.composed).toMatchObject({ effects: [], interactions: [], visual: {}, soundscape: null, level: 0 });
   });
 
-  it('Christmas alone, from the calendar', () => {
+  it('Christmas over Winter in the north: the snow is the season’s, the lights Christmas’s', () => {
     const res = resolve(iweb(), '2026-12-24');
-    expect(ids(res)).toEqual(['christmas']);
+    expect(ids(res)).toEqual(['winter', 'christmas']);
+    expect(res.base).toMatchObject({ id: 'winter', source: 'calendar' });
+    expect(res.base.occurrence.key).toBe('2026-12-01');
     expect(res.occasion).toMatchObject({ id: 'christmas', source: 'calendar', level: 1 });
     expect(res.occasion.occurrence.key).toBe('2026-12-15');
-    expect(res.composed.effects).toEqual(['snowfall', 'snow-accumulation']);
+    expect(res.composed.effects).toEqual(SNOW);
     expect(res.composed.visual.snowman.hat).toBe('santa');
     expect(res.composed.soundscape.scene).toBe('fireside');
-    expect(resolve(iweb(), '2026-12-15').composed.level).toBeCloseTo(0.4);
-    expect(resolve(iweb(), '2026-12-27').shown).toEqual([]);
+    expect(res.composed.transitions).toBe(res.occasion.config.transitions);
+    // The snow at the fuller of the two: Winter's mid-season 0.6 on the 15th (Christmas is at
+    // 0.4), all there on Christmas Eve.
+    expect(resolve(iweb(), '2026-12-15').composed.level).toBeCloseTo(0.6);
+    expect(res.composed.level).toBe(1);
+  });
+
+  it('when Christmas ends, the season carries on: the same winter, its snow never stopping', () => {
+    const before = resolve(iweb(), '2026-12-26');
+    const after = resolve(iweb(), '2026-12-27');
+    expect(ids(after)).toEqual(['winter']);
+    expect(after.composed.effects).toEqual(SNOW);
+    expect(after.base.occurrence.key).toBe(before.base.occurrence.key);
+    expect(after.composed.soundscape).toBeNull(); // Winter has none of its own
+  });
+
+  it('Christmas never brings a season: in the Southern Hemisphere’s summer and the tropics, it’s Christmas without snow', () => {
+    const south = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region: 'south' });
+    expect(ids(south)).toEqual(['christmas']);
+    expect(south.base).toBeNull();
+    expect(south.composed.effects).toEqual([]);
+    expect(south.composed.interactions).toEqual([]);
+    expect(south.composed.soundscape.scene).toBe('fireside');
+    for (const region of TROPICS) {
+      const res = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region });
+      expect([region, ids(res), res.composed.effects]).toEqual([region, ['christmas'], []]);
+    }
+    // India's winter is December to February: Winter and Christmas, as in the north.
+    const india = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region: 'india' });
+    expect(ids(india)).toEqual(['winter', 'christmas']);
+    expect(india.composed.effects).toEqual(SNOW);
   });
 
   it('Christmas on top of the snow the user asked for: composed, not fighting', () => {
     const res = resolve(iweb(), '2026-12-15', prefs({ experiences: ww(true) }));
     expect(res.base.id).toBe('winter-wonderland');
     expect(res.occasion.id).toBe('christmas');
-    expect(res.composed.effects).toEqual(['snowfall', 'snow-accumulation']); // once each
+    expect(res.composed.effects).toEqual(SNOW); // once each
     expect(res.composed.visual.snowman.hat).toBe('santa');
     expect(res.composed.transitions).toBe(res.occasion.config.transitions);
     expect(res.composed.level).toBe(1); // the snow the user asked for is all there
     expect(res.composed.from).toEqual(['winter-wonderland', 'christmas']);
+    // The snow the user switched on stays theirs through the calendar's winter: one base.
+    expect(res.overlapping).toEqual(['winter']);
+    const january = resolve(iweb(), '2027-01-15', prefs({ experiences: ww(true) }));
+    expect(ids(january)).toEqual(['winter-wonderland']);
+    expect(january.overlapping).toEqual(['winter']);
   });
 
   it('Winter Wonderland any time of year, only while it’s switched on', () => {
@@ -56,42 +94,153 @@ describe('which experiences are on', () => {
     expect(resolve(iweb(), '2026-12-25', prefs({ mode: 'off', experiences: ww(true) })).shown).toEqual([]);
   });
 
-  it('not an experience the user disabled, this year or next', () => {
+  it('not an experience the user disabled, this year or next: each switches off on its own', () => {
     const p = prefs({ experiences: { christmas: { enabled: false } } });
-    expect(resolve(iweb(), '2026-12-25', p).shown).toEqual([]);
-    expect(resolve(iweb(), '2027-12-25', p).shown).toEqual([]);
-    expect(nextExperience({ registry: iweb(), date: d('2026-07-01'), prefs: p, region: 'north' })).toBeNull();
+    expect(ids(resolve(iweb(), '2026-12-25', p))).toEqual(['winter']);
+    expect(ids(resolve(iweb(), '2027-12-25', p))).toEqual(['winter']);
+    expect(nextExperience({ registry: iweb(), date: d('2026-07-01'), prefs: p, region: 'north' })).toMatchObject({ id: 'winter' });
+    // Winter off: Christmas still comes, without snow.
+    const noWinter = prefs({ experiences: { winter: { enabled: false } } });
+    const res = resolve(iweb(), '2026-12-25', noWinter);
+    expect(ids(res)).toEqual(['christmas']);
+    expect(res.composed.effects).toEqual([]);
+    const neither = prefs({ experiences: { christmas: { enabled: false }, winter: { enabled: false } } });
+    expect(resolve(iweb(), '2026-12-25', neither).shown).toEqual([]);
+    expect(nextExperience({ registry: iweb(), date: d('2026-07-01'), prefs: neither, region: 'north' })).toBeNull();
   });
 
   it('a snoozed occurrence stays off; the next one comes back', () => {
     const p = prefs({ snoozed: { christmas: '2026-12-15' } });
-    expect(resolve(iweb(), '2026-12-25', p).shown).toEqual([]);
-    expect(ids(resolve(iweb(), '2027-12-15', p))).toEqual(['christmas']);
+    expect(ids(resolve(iweb(), '2026-12-25', p))).toEqual(['winter']);
+    expect(ids(resolve(iweb(), '2027-12-15', p))).toEqual(['winter', 'christmas']);
+    // A winter turned off stays off to its end, across the new year, and comes back next December.
+    const w = prefs({ snoozed: { winter: '2026-12-01' } });
+    expect(ids(resolve(iweb(), '2026-12-25', w))).toEqual(['christmas']);
+    expect(resolve(iweb(), '2027-01-15', w).shown).toEqual([]);
+    expect(ids(resolve(iweb(), '2027-12-01', w))).toEqual(['winter']);
   });
 
-  it('Manual shows the user’s choice whatever the date, and the calendar never overrides it', () => {
-    const july = resolve(iweb(), '2026-07-01', prefs({ mode: 'manual', manual: 'christmas' }));
-    expect(ids(july)).toEqual(['christmas']);
-    expect(july.occasion).toMatchObject({ source: 'manual', level: 1, occurrence: null });
+  it('Manual: a season chosen by hand stands in for today’s, and holidays still come over it', () => {
+    const july = resolve(iweb(), '2026-07-01', prefs({ mode: 'manual', manual: 'winter' }));
+    expect(ids(july)).toEqual(['winter']);
+    expect(july.base).toMatchObject({ source: 'manual', level: 1, occurrence: null });
+    expect(july.composed.effects).toEqual(SNOW);
+    // Where winter never comes, it's still the user's to choose.
+    expect(ids(resolveExperiences({ registry: iweb(), date: d('2026-07-01'), prefs: prefs({ mode: 'manual', manual: 'winter' }), region: 'tropical-north' }))).toEqual(['winter']);
     const christmasDay = resolve(iweb(), '2026-12-25', prefs({ mode: 'manual', manual: 'winter-wonderland' }));
-    expect(ids(christmasDay)).toEqual(['winter-wonderland']);
+    expect(ids(christmasDay)).toEqual(['winter-wonderland', 'christmas']);
     expect(christmasDay.mode).toBe('manual');
+    expect(christmasDay.overlapping).toEqual([]); // the calendar's Winter isn't in the running
+    expect(christmasDay.occasion.source).toBe('calendar');
+    // A holiday turned off is off in Manual too.
+    expect(ids(resolve(iweb(), '2026-12-25', prefs({ mode: 'manual', manual: 'winter', experiences: { christmas: { enabled: false } } })))).toEqual(['winter']);
     // A choice that no longer exists shows nothing (rather than something else).
     expect(resolve(iweb(), '2026-12-25', prefs({ mode: 'manual', manual: 'gone' })).shown).toEqual([]);
   });
 
-  it('a preview shows one experience for the session, outside December and whatever the mode', () => {
+  it('Manual: a holiday chosen by hand comes over the season it comes in, where the user is', () => {
+    const p = prefs({ mode: 'manual', manual: 'christmas' });
+    const july = resolve(iweb(), '2026-07-01', p);
+    expect(ids(july)).toEqual(['winter', 'christmas']);
+    expect(july.occasion).toMatchObject({ source: 'manual', level: 1, occurrence: null });
+    expect(july.base).toMatchObject({ source: 'manual', occurrence: null }); // brought from December
+    expect(july.composed.effects).toEqual(SNOW);
+    expect(july.composed.level).toBe(1);
+    // In the Southern Hemisphere, Christmas comes in summer: no snow.
+    const south = resolveExperiences({ registry: iweb(), date: d('2026-07-01'), prefs: p, region: 'south' });
+    expect(ids(south)).toEqual(['christmas']);
+    expect(south.composed.effects).toEqual([]);
+    // While it's on, the season is today's own.
+    const dec20 = resolve(iweb(), '2026-12-20', p);
+    expect(ids(dec20)).toEqual(['winter', 'christmas']);
+    expect(dec20.base).toMatchObject({ source: 'calendar' });
+    expect(dec20.base.occurrence.key).toBe('2026-12-01');
+    // What comes with it follows the user's own choices: Winter off, no snow; snow switched on, theirs.
+    expect(ids(resolve(iweb(), '2026-07-01', { ...p, experiences: { winter: { enabled: false } } }))).toEqual(['christmas']);
+    const theirs = resolve(iweb(), '2026-07-01', { ...p, experiences: ww(true) });
+    expect(ids(theirs)).toEqual(['winter-wonderland', 'christmas']);
+    expect(theirs.overlapping).toEqual(['winter']);
+  });
+
+  it('Manual never changes what Automatic goes by: back in Automatic, everything is as it was', () => {
+    const auto = prefs({ experiences: ww(true), snoozed: { christmas: '2026-12-15' } });
+    const before = resolve(iweb(), '2026-12-25', auto);
+    resolve(iweb(), '2026-12-25', { ...auto, mode: 'manual', manual: 'christmas' });
+    resolve(iweb(), '2026-12-25', auto, { preview: 'winter' });
+    expect(auto).toEqual(prefs({ experiences: ww(true), snoozed: { christmas: '2026-12-15' } }));
+    expect(ids(resolve(iweb(), '2026-12-25', auto))).toEqual(ids(before));
+    expect(ids(before)).toEqual(['winter-wonderland']);
+  });
+
+  it('a preview shows an experience for the session, outside its dates and whatever the mode', () => {
     const res = resolve(iweb(), '2026-07-01', prefs({ mode: 'off' }), { preview: 'christmas' });
     expect(res.mode).toBe('preview');
-    expect(ids(res)).toEqual(['christmas']);
+    expect(ids(res)).toEqual(['winter', 'christmas']); // as it is at Christmas here
     expect(res.occasion).toMatchObject({ source: 'preview', level: 1 });
+    expect(res.base).toMatchObject({ source: 'preview' });
+    const south = resolveExperiences({ registry: iweb(), date: d('2026-07-01'), prefs: prefs(), region: 'south', preview: 'christmas' });
+    expect(ids(south)).toEqual(['christmas']);
+    expect(ids(resolve(iweb(), '2026-07-01', prefs(), { preview: 'winter' }))).toEqual(['winter']);
     expect(resolve(iweb(), '2026-07-01', prefs(), { preview: 'gone' }).mode).toBe('auto');
   });
 
   it('says what comes next', () => {
     const next = nextExperience({ registry: iweb(), date: d('2026-07-01'), prefs: prefs(), region: 'north' });
-    expect(next).toMatchObject({ id: 'christmas', name: 'Christmas' });
-    expect(next.start).toEqual({ y: 2026, m: 12, d: 15 });
+    expect(next).toMatchObject({ id: 'winter', name: 'Winter' });
+    expect(next.start).toEqual({ y: 2026, m: 12, d: 1 });
+    // In the south, July is winter already: Christmas is next.
+    const south = nextExperience({ registry: iweb(), date: d('2026-07-01'), prefs: prefs(), region: 'south' });
+    expect(south).toMatchObject({ id: 'christmas' });
+    expect(south.start).toEqual({ y: 2026, m: 12, d: 15 });
+    expect(nextExperience({ registry: iweb(), date: d('2026-12-20'), prefs: prefs(), region: 'south' })).toMatchObject({ id: 'winter', start: { y: 2027, m: 6, d: 1 } });
+  });
+});
+
+describe('Winter: the season’s snow, by each region’s calendar', () => {
+  const winterOn = (iso, region = 'north', p = prefs()) => ids(resolveExperiences({ registry: iweb(), date: d(iso), prefs: p, region })).includes('winter');
+
+  it('December to February in the north and in India, June to August in the south', () => {
+    for (const region of ['north', 'india']) {
+      expect([region, winterOn('2026-11-30', region), winterOn('2026-12-01', region), winterOn('2027-02-28', region), winterOn('2027-03-01', region)]).toEqual([region, false, true, true, false]);
+    }
+    expect([winterOn('2026-05-31', 'south'), winterOn('2026-06-01', 'south'), winterOn('2026-08-31', 'south'), winterOn('2026-09-01', 'south')]).toEqual([false, true, true, false]);
+    expect(winterOn('2026-07-01', 'north')).toBe(false);
+  });
+
+  it('one winter across the new year, and 29 February in a leap year', () => {
+    const dec = resolve(iweb(), '2026-12-31');
+    const jan = resolve(iweb(), '2027-01-01');
+    expect(dec.base.occurrence.key).toBe('2026-12-01');
+    expect(jan.base.occurrence.key).toBe('2026-12-01');
+    expect(jan.base.occurrence.end).toEqual({ y: 2027, m: 2, d: 28 });
+    const leap = resolve(iweb(), '2028-02-29');
+    expect(leap.base.id).toBe('winter');
+    expect(leap.base.occurrence.end).toEqual({ y: 2028, m: 2, d: 29 });
+    expect(winterOn('2028-03-01')).toBe(false);
+  });
+
+  it('never in the tropics, on any day of the year', () => {
+    for (const region of TROPICS) {
+      for (let day = 0; day < 366; day += 1) {
+        const date = new Date(Date.UTC(2028, 0, 1 + day));
+        expect(winterOn(date.toISOString().slice(0, 10), region)).toBe(false);
+      }
+    }
+  });
+
+  it('gently: a light snow as it begins and ends, fuller through the middle', () => {
+    const level = (iso) => resolve(iweb(), iso, prefs({ experiences: { christmas: { enabled: false } } })).base.level;
+    expect(level('2026-12-01')).toBeCloseTo(0.3);
+    expect(level('2026-12-15')).toBeCloseTo(0.6);
+    expect(level('2027-01-20')).toBeCloseTo(0.6);
+    expect(level('2027-02-28')).toBeCloseTo(0.3);
+  });
+
+  it('follows the region it’s given: changing it changes the season, not the user’s choices', () => {
+    const p = prefs();
+    expect(winterOn('2026-07-15', 'north', p)).toBe(false);
+    expect(winterOn('2026-07-15', 'south', p)).toBe(true);
+    expect(p).toEqual(prefs());
   });
 });
 
@@ -164,7 +313,7 @@ describe('extensibility (test fixtures, not shipped)', () => {
     visual: { decorations: { pumpkins: true } },
   };
 
-  it('Autumn registers, with its own effect, and follows each hemisphere', () => {
+  it('Autumn registers, with its own effect, and follows each region’s autumn', () => {
     const r = iweb();
     r.register(AUTUMN);
     const effects = createEffectRegistry();
@@ -176,14 +325,19 @@ describe('extensibility (test fixtures, not shipped)', () => {
     // March is autumn in the south; not in the north.
     expect(resolveExperiences({ registry: r, date: d('2026-03-15'), prefs: prefs(), region: 'south' }).base.id).toBe('autumn');
     expect(resolveExperiences({ registry: r, date: d('2026-03-15'), prefs: prefs(), region: 'north' }).shown).toEqual([]);
-    // India's calendar has no autumn: nothing, rather than the wrong season.
-    expect(resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region: 'india' }).shown).toEqual([]);
+    // India's post-monsoon months are its autumn: October and November, not September's monsoon.
+    const india = resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region: 'india' });
+    expect(india.base.id).toBe('autumn');
+    expect(india.base.occurrence.key).toBe('2026-10-01');
+    expect(resolveExperiences({ registry: r, date: d('2026-09-15'), prefs: prefs(), region: 'india' }).shown).toEqual([]);
+    // The tropics have no autumn: nothing, rather than the wrong season.
+    for (const region of TROPICS) expect(resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region }).shown).toEqual([]);
     // Its phases: a gentle start, all there from its 30th day, fading in its last week.
     expect(north.base.level).toBeCloseTo(0.3 + 0.7 * (30 / 30)); // 1 October is day 30
     const lastDay = resolveExperiences({ registry: r, date: d('2026-11-30'), prefs: prefs(), region: 'north' });
     expect(lastDay.base.level).toBeCloseTo(0.2);
-    // And Christmas still has December to itself (autumn ends on 30 November).
-    expect(ids(resolve(r, '2026-12-24'))).toEqual(['christmas']);
+    // And December is Winter's and Christmas's (autumn ends on 30 November).
+    expect(ids(resolve(r, '2026-12-24'))).toEqual(['winter', 'christmas']);
   });
 
   it('a holiday composes over a season: Halloween on Autumn', () => {

@@ -3,6 +3,13 @@
 // the year is a wet season and a dry one. A region is data: its seasons, each an annual range,
 // together covering every day of the year exactly once.
 //
+// Each season is also one of iWeb's six kinds of season (SEASON_KINDS): spring, summer, autumn,
+// winter, monsoon and the dry season. The kind is what a seasonal experience follows: Winter is
+// on in any region's winter, the Northern Hemisphere's December to February or the Southern
+// Hemisphere's June to August; a wet season is a monsoon; India's post-monsoon months are its
+// autumn. A season can have no kind (the equatorial inter-monsoon months): no seasonal experience
+// comes then. Two seasons of the same kind in a row make one occurrence.
+//
 // These are calendar seasons, never the weather: Winter is the months a region calls winter,
 // whatever today's forecast says.
 //
@@ -14,40 +21,122 @@
 // lookups give it), so a country and the cities in it agree; only a few large countries have
 // parts with another region's year, listed in ZONES. The map (PLACE_RULES and the latitude
 // bands) is for a place whose country isn't known, and draws the same lines, roughly.
+//
+// More calendars are registrations (registerRegion): a region for a country (`countries`), or
+// for a state or province (`subdivisions`, ISO 3166-2), is used for places there in preference to
+// the built-in tables; `seasonsFrom` builds the seasons from the day each one starts, the shape a
+// user's own calendar would take.
 
-import { daysInMonth, fromDayNumber, dayNumber, occurrenceOn, nextOccurrence, sameDate } from './calendar.js';
+import { addDays, checkSchedule, daysInMonth, dayNumber, fromDayNumber, occurrenceOn, sameDate, toISO } from './calendar.js';
 
 const REGIONS = new Map();
+const BY_COUNTRY_REGISTERED = new Map(); // 'LK' → a registered region for that country
+const BY_SUBDIVISION = new Map(); // 'IN-TN' → a registered region for that state
 
-const season = (id, name, start, end) => ({
-  id,
-  name,
-  schedule: {
-    type: 'annual',
-    start: { month: Number(start.slice(0, 2)), day: Number(start.slice(3)) },
-    end: { month: Number(end.slice(0, 2)), day: Number(end.slice(3)) },
-  },
-});
+/** iWeb's six kinds of season, which seasonal experiences follow ({ type: 'season', season: kind }). */
+export const SEASON_KINDS = Object.freeze([
+  Object.freeze({ id: 'spring', name: 'Spring' }),
+  Object.freeze({ id: 'summer', name: 'Summer' }),
+  Object.freeze({ id: 'autumn', name: 'Autumn' }),
+  Object.freeze({ id: 'winter', name: 'Winter' }),
+  Object.freeze({ id: 'monsoon', name: 'Monsoon' }),
+  Object.freeze({ id: 'dry', name: 'Dry Season' }),
+]);
+const KINDS = new Map(SEASON_KINDS.map((k) => [k.id, k]));
+/** 'dry' → 'Dry Season'; null for anything that isn't a kind. */
+export const kindName = (kind) => KINDS.get(kind)?.name ?? null;
+
+const MONTH_DAY = /^(\d{2})-(\d{2})$/;
+const monthDay = (s) => {
+  const m = MONTH_DAY.exec(s);
+  return m ? { month: Number(m[1]), day: Number(m[2]) } : null;
+};
 
 /**
- * Adds a regional calendar: { id, name, description?, seasons: [{ id, name, schedule: annual }] }.
- * The seasons must cover every day of the year once (29 February included). Throws if not.
+ * A year of seasons from the day each one starts: [{ id, name, kind?, start: 'MM-DD' }] in the
+ * order they come. Each runs until the day before the next starts (the last one round to the
+ * first), so together they always cover the year once. The shape a user's own calendar takes.
+ * `kind` as registerRegion takes it: left out, a season named after a kind ('winter') is that
+ * kind, and any other has none.
  */
-export function registerRegion(def) {
-  const errors = checkRegion(def);
+export function seasonsFrom(list) {
+  const starts = list.map((s) => monthDay(s.start));
+  return list.map((s, i) => {
+    const start = starts[i];
+    const next = starts[(i + 1) % list.length];
+    // The day before the next start, in a leap year (so 1 March's eve is 29 February).
+    const end = start && next ? fromDayNumber(dayNumber({ y: 2024, m: next.month, d: next.day }) - 1) : null;
+    return {
+      id: s.id,
+      name: s.name,
+      ...(s.kind !== undefined ? { kind: s.kind } : {}),
+      // A start that isn't 'MM-DD' is kept as it was, for checkRegion to say so.
+      schedule: { type: 'annual', start: start || s.start, end: end ? { month: end.m, day: end.d } : null },
+    };
+  });
+}
+
+const CODE = /^[A-Z]{2}$/;
+const SUBDIVISION = /^[A-Z]{2}-[A-Z0-9]{1,3}$/;
+
+/** A season's kind: its own, or its id when that names a kind ('winter'); else null. */
+const kindOf = (s) => (s?.kind !== undefined ? s.kind : KINDS.has(s?.id) ? s.id : null);
+
+/**
+ * Adds a regional calendar:
+ *   { id, name, description?, seasons: [{ id, name, kind?, schedule: annual }],
+ *     countries?: ['LK'], subdivisions?: ['IN-TN'] }
+ * The seasons must cover every day of the year once (29 February included). `kind` is one of
+ * SEASON_KINDS, or null for a season no seasonal experience follows; a season whose id is a kind
+ * ('winter') is that kind. `countries` and `subdivisions` are where it applies, in preference to
+ * the built-in tables. With `replace`, it takes the place of a region already registered under
+ * its id (a user's own calendar, changed). Throws if anything's wrong.
+ */
+export function registerRegion(def, { replace = false } = {}) {
+  const errors = checkRegion(def, { replace });
   if (errors.length) throw new Error(`Region “${def?.id}”: ${errors.join('; ')}`);
-  if (REGIONS.has(def.id)) throw new Error(`A region called “${def.id}” is already registered.`);
-  REGIONS.set(def.id, Object.freeze({ description: '', ...def, seasons: Object.freeze(def.seasons.map((s) => Object.freeze(s))) }));
+  if (REGIONS.has(def.id)) {
+    if (!replace) throw new Error(`A region called “${def.id}” is already registered.`);
+    for (const map of [BY_COUNTRY_REGISTERED, BY_SUBDIVISION]) for (const [k, v] of [...map]) if (v === def.id) map.delete(k);
+  }
+  const seasons = def.seasons.map((s) => Object.freeze({ ...s, kind: kindOf(s) }));
+  REGIONS.set(def.id, Object.freeze({ description: '', ...def, countries: Object.freeze([...(def.countries || [])]), subdivisions: Object.freeze([...(def.subdivisions || [])]), seasons: Object.freeze(seasons) }));
+  for (const c of def.countries || []) BY_COUNTRY_REGISTERED.set(c, def.id);
+  for (const c of def.subdivisions || []) BY_SUBDIVISION.set(c, def.id);
 }
 
 /** What's wrong with a regional calendar (an empty list when it's fine). */
-export function checkRegion(def) {
+export function checkRegion(def, { replace = false } = {}) {
   if (!def || typeof def !== 'object') return ['a region must be an object'];
   const errors = [];
   if (typeof def.id !== 'string' || !/^[a-z][a-z0-9-]{1,30}$/.test(def.id)) errors.push('id must be lower-case letters, digits and hyphens');
   if (typeof def.name !== 'string' || !def.name) errors.push('name is required');
+  for (const [field, pattern, what] of [['countries', CODE, 'country codes (ISO 3166-1: “LK”)'], ['subdivisions', SUBDIVISION, 'subdivision codes (ISO 3166-2: “IN-TN”)']]) {
+    const list = def[field];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || !list.every((c) => typeof c === 'string' && pattern.test(c))) {
+      errors.push(`${field} must be a list of ${what}`);
+      continue;
+    }
+    const taken = field === 'countries' ? BY_COUNTRY_REGISTERED : BY_SUBDIVISION;
+    for (const c of list) if (taken.has(c) && !(replace && taken.get(c) === def.id)) errors.push(`${c} already has a region (${taken.get(c)})`);
+  }
   if (!Array.isArray(def.seasons) || !def.seasons.length) return [...errors, 'seasons must be a list'];
   if (new Set(def.seasons.map((s) => s?.id)).size !== def.seasons.length) errors.push('each season needs its own id');
+  let dated = true;
+  for (const s of def.seasons) {
+    // Each an annual range of real days, before the year is checked with them.
+    const bad = s?.schedule?.type === 'annual' ? checkSchedule(s.schedule) : ['must have an annual schedule'];
+    if (bad.length) {
+      dated = false;
+      errors.push(`season “${s?.id}”: ${bad.join(', ')}`);
+    }
+    const kind = kindOf(s);
+    if (kind !== null && !KINDS.has(kind)) errors.push(`season “${s?.id}”: kind must be one of ${[...KINDS.keys()].join(', ')}, or null`);
+    // 'winter' always means winter: a season named after a kind is that kind.
+    else if (KINDS.has(s?.id) && kind !== s.id) errors.push(`season “${s.id}” is named after a kind, so its kind must be “${s.id}”`);
+  }
+  if (!dated) return errors;
   // Every day of a leap year (2024), in exactly one season.
   const start = dayNumber({ y: 2024, m: 1, d: 1 });
   for (let n = start; n < start + 366; n += 1) {
@@ -65,106 +154,179 @@ registerRegion({
   id: 'north',
   name: 'Northern Hemisphere',
   description: 'Winter from December to February, spring from March, summer from June, autumn from September.',
-  seasons: [
-    season('winter', 'Winter', '12-01', '02-29'),
-    season('spring', 'Spring', '03-01', '05-31'),
-    season('summer', 'Summer', '06-01', '08-31'),
-    season('autumn', 'Autumn', '09-01', '11-30'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'winter', name: 'Winter', kind: 'winter', start: '12-01' },
+    { id: 'spring', name: 'Spring', kind: 'spring', start: '03-01' },
+    { id: 'summer', name: 'Summer', kind: 'summer', start: '06-01' },
+    { id: 'autumn', name: 'Autumn', kind: 'autumn', start: '09-01' },
+  ]),
 });
 registerRegion({
   id: 'south',
   name: 'Southern Hemisphere',
   description: 'Summer from December to February, autumn from March, winter from June, spring from September.',
-  seasons: [
-    season('summer', 'Summer', '12-01', '02-29'),
-    season('autumn', 'Autumn', '03-01', '05-31'),
-    season('winter', 'Winter', '06-01', '08-31'),
-    season('spring', 'Spring', '09-01', '11-30'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'summer', name: 'Summer', kind: 'summer', start: '12-01' },
+    { id: 'autumn', name: 'Autumn', kind: 'autumn', start: '03-01' },
+    { id: 'winter', name: 'Winter', kind: 'winter', start: '06-01' },
+    { id: 'spring', name: 'Spring', kind: 'spring', start: '09-01' },
+  ]),
 });
+// A national baseline: the monsoon reaches Kerala in June and leaves the north-west in
+// September; Tamil Nadu's own rains come with the north-east monsoon from October. A state's
+// calendar can be added for its places (`subdivisions`) without changing this one.
 registerRegion({
   id: 'india',
   name: 'India and South Asia',
   description: 'Winter from December to February, summer from March, the monsoon from June to September, then the post-monsoon months. India, Pakistan, Nepal, Bhutan and Bangladesh.',
-  seasons: [
-    season('winter', 'Winter', '12-01', '02-29'),
-    season('summer', 'Summer', '03-01', '05-31'),
-    season('monsoon', 'Monsoon', '06-01', '09-30'),
-    season('post-monsoon', 'Post-monsoon', '10-01', '11-30'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'winter', name: 'Winter', kind: 'winter', start: '12-01' },
+    { id: 'summer', name: 'Summer', kind: 'summer', start: '03-01' },
+    { id: 'monsoon', name: 'Monsoon', kind: 'monsoon', start: '06-01' },
+    { id: 'post-monsoon', name: 'Post-monsoon', kind: 'autumn', start: '10-01' }, // the autumn of India's six seasons (Sharad)
+  ]),
 });
 registerRegion({
   id: 'tropical-north',
   name: 'Northern Tropics',
   description: 'The dry season from November to April, the wet season from May to October: Mexico, Central America and the Caribbean, West Africa, mainland South-east Asia and the Philippines.',
-  seasons: [
-    season('dry', 'Dry season', '11-01', '04-30'),
-    season('wet', 'Wet season', '05-01', '10-31'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'wet', name: 'Wet season', kind: 'monsoon', start: '05-01' },
+    { id: 'dry', name: 'Dry season', kind: 'dry', start: '11-01' },
+  ]),
 });
 registerRegion({
   id: 'tropical-south',
   name: 'Southern Tropics',
   description: 'The wet season from November to April, the dry season from May to October: Brazil, Indonesia, northern Australia, southern Africa’s tropics and the South Pacific.',
-  seasons: [
-    season('wet', 'Wet season', '11-01', '04-30'),
-    season('dry', 'Dry season', '05-01', '10-31'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'dry', name: 'Dry season', kind: 'dry', start: '05-01' },
+    { id: 'wet', name: 'Wet season', kind: 'monsoon', start: '11-01' },
+  ]),
 });
+// Between the two monsoons the weather is neither (thunderstorms, some of the year's heaviest
+// rain): no kind, so no seasonal experience claims those months.
 registerRegion({
   id: 'equatorial',
   name: 'Equatorial Monsoon',
   description: 'The north-east monsoon from December to February, the south-west monsoon from May to September, and the inter-monsoon months between: Sri Lanka, the Maldives, Malaysia, Singapore and Brunei.',
-  seasons: [
-    season('northeast-monsoon', 'North-east monsoon', '12-01', '02-29'),
-    season('first-inter-monsoon', 'Inter-monsoon', '03-01', '04-30'),
-    season('southwest-monsoon', 'South-west monsoon', '05-01', '09-30'),
-    season('second-inter-monsoon', 'Inter-monsoon', '10-01', '11-30'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'northeast-monsoon', name: 'North-east monsoon', kind: 'monsoon', start: '12-01' },
+    { id: 'first-inter-monsoon', name: 'Inter-monsoon', kind: null, start: '03-01' },
+    { id: 'southwest-monsoon', name: 'South-west monsoon', kind: 'monsoon', start: '05-01' },
+    { id: 'second-inter-monsoon', name: 'Inter-monsoon', kind: null, start: '10-01' },
+  ]),
 });
 registerRegion({
   id: 'east-africa',
   name: 'East Africa',
   description: 'Two rainy seasons, the long rains from March to May and the short rains from October to December, with dry seasons between: Kenya, Uganda, Tanzania, Rwanda, Burundi and Somalia.',
-  seasons: [
-    season('hot-dry', 'Dry season', '01-01', '02-29'),
-    season('long-rains', 'Long rains', '03-01', '05-31'),
-    season('cool-dry', 'Cool dry season', '06-01', '09-30'),
-    season('short-rains', 'Short rains', '10-01', '12-31'),
-  ],
+  seasons: seasonsFrom([
+    { id: 'hot-dry', name: 'Dry season', kind: 'dry', start: '01-01' },
+    { id: 'long-rains', name: 'Long rains', kind: 'monsoon', start: '03-01' },
+    { id: 'cool-dry', name: 'Cool dry season', kind: 'dry', start: '06-01' },
+    { id: 'short-rains', name: 'Short rains', kind: 'monsoon', start: '10-01' },
+  ]),
 });
 
 export const getRegion = (id) => REGIONS.get(id) || null;
 export const listRegions = () => [...REGIONS.values()];
 
-/** The season `region` is in on `date`: { id, name, start, end }, or null for an unknown region. */
-export function seasonOn(regionId, date) {
-  const region = REGIONS.get(regionId);
-  if (!region) return null;
+// The season a region is in on `date`, with that occurrence's dates.
+function seasonAt(region, date) {
   for (const s of region.seasons) {
     const occ = occurrenceOn(s.schedule, date);
-    if (occ) return { id: s.id, name: s.name, start: occ.start, end: occ.end };
+    if (occ) return { season: s, start: occ.start, end: occ.end };
   }
   return null;
 }
 
-/** The next time `region` enters `seasonId` after `date`: { start, end }, or null. */
-export function nextSeason(regionId, seasonId, date) {
-  const s = REGIONS.get(regionId)?.seasons.find((x) => x.id === seasonId);
-  return s ? nextOccurrence(s.schedule, date) : null;
+/**
+ * Whether a region's season is what a schedule's `season` names: a kind ('winter': every winter,
+ * whatever the region calls it) or, for anything else, the season's own id ('post-monsoon').
+ */
+export const seasonIs = (s, name) => (KINDS.has(name) ? s.kind === name : s.id === name);
+
+// The stretch of days around `date` while the region's season is `name`: the season's own
+// dates, or several seasons in a row that all are (two of the same kind make one occurrence).
+function stretch(region, name, date) {
+  const here = seasonAt(region, date);
+  if (!here || !seasonIs(here.season, name)) return null;
+  // A region that's `name` all year: each season stands on its own.
+  if (region.seasons.every((s) => seasonIs(s, name))) return { start: here.start, end: here.end };
+  let { start, end } = here;
+  for (let prev = seasonAt(region, addDays(start, -1)); prev && seasonIs(prev.season, name); prev = seasonAt(region, addDays(start, -1))) start = prev.start;
+  for (let next = seasonAt(region, addDays(end, 1)); next && seasonIs(next.season, name); next = seasonAt(region, addDays(end, 1))) end = next.end;
+  return { start, end };
+}
+
+// The next stretch of `name` to begin after `date`.
+function nextStretch(region, name, date) {
+  let d = date;
+  for (let i = 0; i < region.seasons.length * 3 + 2; i += 1) {
+    const here = seasonAt(region, d);
+    if (!here) return null;
+    const after = addDays(here.end, 1);
+    const s = stretch(region, name, after);
+    if (s && sameDate(s.start, after)) return s;
+    d = after;
+  }
+  return null;
+}
+
+/**
+ * The season `region` is in on `date`: { id, name, kind, start, end }, or null for an unknown
+ * region. Its own season (Post-monsoon), with its kind (autumn).
+ */
+export function seasonOn(regionId, date) {
+  const region = REGIONS.get(regionId);
+  const here = region && seasonAt(region, date);
+  return here ? { id: here.season.id, name: here.season.name, kind: here.season.kind, start: here.start, end: here.end } : null;
+}
+
+/** The season after the one `region` is in on `date` (for "Next: Spring, from 1 March"). */
+export function seasonAfter(regionId, date) {
+  const now = seasonOn(regionId, date);
+  return now ? seasonOn(regionId, addDays(now.end, 1)) : null;
+}
+
+/** The next time `region` enters season `name` (a kind or a season's id) after `date`: { start, end }, or null. */
+export function nextSeason(regionId, name, date) {
+  const region = REGIONS.get(regionId);
+  return region ? nextStretch(region, name, date) : null;
 }
 
 /** The context the calendar needs to evaluate `{ type: 'season' }` schedules in `regionId`. */
 export function seasonContext(regionId) {
+  const region = REGIONS.get(regionId);
   return {
-    season: (seasonId, date) => {
-      const now = seasonOn(regionId, date);
-      return now && now.id === seasonId ? { start: now.start, end: now.end } : null;
-    },
-    nextSeason: (seasonId, date) => nextSeason(regionId, seasonId, date),
+    season: (name, date) => (region ? stretch(region, name, date) : null),
+    nextSeason: (name, date) => (region ? nextStretch(region, name, date) : null),
   };
 }
+
+/**
+ * Occurrences of season `name` in a region to check an experience's day references against
+ * (schema.js): those beginning in 2023, 2024 and 2025, so one has a 29 February.
+ */
+export function seasonSamples(regionId, name) {
+  const region = REGIONS.get(regionId);
+  if (!region) return [];
+  const out = new Map();
+  for (const y of [2023, 2024, 2025]) {
+    for (const s of region.seasons) {
+      if (!seasonIs(s, name)) continue;
+      const { month, day } = s.schedule.start;
+      if (day > daysInMonth(y, month)) continue;
+      const found = stretch(region, name, { y, m: month, d: day });
+      if (found && found.start.y === y) out.set(toISO(found.start), { ...found, main: null, key: toISO(found.start) });
+    }
+  }
+  return [...out.values()];
+}
+
+/** Whether a season of `name` (a kind or a season's id) is in a region's year at all. */
+export const hasSeason = (regionId, name) => Boolean(REGIONS.get(regionId)?.seasons.some((s) => seasonIs(s, name)));
 
 // ── Where the user is ───────────────────────────────────────────────────────────────────────
 
@@ -181,10 +343,20 @@ const COUNTRY_REGIONS = {
 const BY_COUNTRY = new Map(Object.entries(COUNTRY_REGIONS).flatMap(([region, codes]) => codes.split(' ').map((c) => [c, region])));
 const countryCode = (code) => (typeof code === 'string' && /^[a-z]{2}$/i.test(code) ? code.toUpperCase() : '');
 
-/** The region for a country code ('IN' → 'india'); 'north' for one not listed; null if not a code. */
+/**
+ * The region for a country code ('IN' → 'india'): a region registered for that country, else
+ * the built-in table's; 'north' for one not listed; null if not a code.
+ */
 export function regionForCountry(code) {
   const c = countryCode(code);
-  return c ? BY_COUNTRY.get(c) || 'north' : null;
+  return c ? BY_COUNTRY_REGISTERED.get(c) || BY_COUNTRY.get(c) || 'north' : null;
+}
+
+// A state or province (ISO 3166-2, 'IN-TN') with a region registered for it, in that country.
+function regionForSubdivision(subdivision, code) {
+  const sub = typeof subdivision === 'string' ? subdivision.toUpperCase() : '';
+  if (!SUBDIVISION.test(sub) || (code && sub.slice(0, 2) !== code)) return null;
+  return BY_SUBDIVISION.get(sub) || null;
 }
 
 const TROPIC = 23.44;
@@ -388,14 +560,18 @@ const HOME = {
  * The regional calendar to use, from what the user has already told iWeb. It never asks the
  * browser (no location permission), and it never guesses from the language or the time zone,
  * which don't say where someone is. `signals`:
- *   country    a country: one the user chose, or the Weather place's own (ISO 3166: 'IN')
+ *   country      a country: one the user chose, or the Weather place's own (ISO 3166: 'IN')
+ *   subdivision  the place's state or province, when known (ISO 3166-2: 'IN-TN')
  *   latitude, longitude   a place the user's Weather widget shows
- * A place with its country has the country's region, or one of its ZONES where the map puts it
- * there; one of the country's territories elsewhere (outside HOME), or a place without a
- * country, goes by the map (regionAt). Returns null when there's nothing to go on.
+ * A state with a region registered for it has that region. Otherwise a place with its country
+ * has the country's region, or one of its ZONES where the map puts it there; one of the
+ * country's territories elsewhere (outside HOME), or a place without a country, goes by the map
+ * (regionAt). Returns null when there's nothing to go on.
  */
-export function detectRegion({ country, latitude, longitude } = {}) {
+export function detectRegion({ country, subdivision, latitude, longitude } = {}) {
   const code = countryCode(country);
+  const state = regionForSubdivision(subdivision, code);
+  if (state) return state;
   if (!code) return regionAt(latitude, longitude);
   const own = regionForCountry(code);
   if (!finite(latitude) || Math.abs(latitude) > 90 || !finite(longitude)) return own;

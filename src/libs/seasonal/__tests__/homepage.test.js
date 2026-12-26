@@ -25,7 +25,7 @@ const seasonalLib = await import('../index.js');
 const { activeProviders, calendarStatus, experiencesUsing, greetingFor, islandInfo, seasonal, seasonalEffects, seasonalExperiences } = seasonalLib;
 const { createSeasonalEngine } = await import('../engine.js');
 const { normalizeSeasonal } = await import('../prefs.js');
-const { dayLabel, seasonalSummary } = await import('../../../components/settings/seasonsText.js');
+const { dayLabel, seasonText, seasonalSummary } = await import('../../../components/settings/seasonsText.js');
 
 const state = (over) => ({
   today: '2026-12-20',
@@ -53,9 +53,14 @@ function engineOn(iso, over = {}) {
 const stateOn = (iso, over) => engineOn(iso, over).getState();
 
 describe('iWeb’s Seasonal Engine', () => {
-  it('has Christmas and Winter Wonderland, and the snow to draw them', () => {
-    expect(seasonalExperiences.list().map((e) => e.id)).toEqual(['christmas', 'winter-wonderland']);
+  it('has Christmas, Winter and Winter Wonderland, and the snow to draw them', () => {
+    expect(seasonalExperiences.list().map((e) => e.id)).toEqual(['christmas', 'winter', 'winter-wonderland']);
     expect(seasonalExperiences.loader('christmas')).toBeTypeOf('function');
+    expect(seasonalExperiences.loader('winter')).toBeFalsy(); // the snow is all it has: nothing of its own to load
+    expect(seasonalExperiences.get('winter')).toMatchObject({ category: 'season', role: 'base', schedule: { type: 'season', season: 'winter' }, regions: ['all'] });
+    // Christmas brings no snow of its own: Winter's, where it's winter, has its Santa hat.
+    expect(seasonalExperiences.get('christmas').effects).toEqual([]);
+    expect(seasonalExperiences.get('christmas').visual.snowman.hat).toBe('santa');
     expect(seasonalEffects.providerOf('snowfall').id).toBe('snow');
     expect(seasonalEffects.providerOf('snow-accumulation').id).toBe('snow'); // one snow draws both
   });
@@ -83,7 +88,11 @@ describe('iWeb’s Seasonal Engine', () => {
     expect(islandInfo(stateOn('2026-12-24'))).toMatchObject({ day: 'Christmas Eve', daysLeft: 1 });
     expect(islandInfo(stateOn('2026-12-25'))).toMatchObject({ day: 'Christmas Day', daysLeft: null });
     expect(islandInfo(stateOn('2026-12-26'))).toMatchObject({ day: null, daysLeft: null });
-    expect(islandInfo(stateOn('2026-12-27'))).toBeNull(); // over
+    // Over: the season's own, until its last day.
+    expect(islandInfo(stateOn('2026-12-27'))).toEqual({ id: 'winter', title: 'Winter', icon: 'snowflake', day: null, daysLeft: null, until: '2027-02-28', preview: false });
+    expect(islandInfo(stateOn('2026-12-10'))).toMatchObject({ id: 'winter' });
+    expect(islandInfo(stateOn('2026-07-20'))).toBeNull();
+    expect(islandInfo(stateOn('2026-12-27', { region: 'south' }))).toBeNull(); // summer there
     // A preview in July: no countdown of 158 days.
     const july = engineOn('2026-07-20');
     july.preview('christmas');
@@ -102,9 +111,11 @@ describe('iWeb’s Seasonal Engine', () => {
 
   it('names the effects that draw what’s on, and who uses them', () => {
     expect(activeProviders(stateOn('2026-12-24'))).toEqual(['snow']);
+    expect(activeProviders(stateOn('2026-12-24', { region: 'south' }))).toEqual([]); // Christmas, without snow
     expect(activeProviders(stateOn('2026-07-20'))).toEqual([]);
+    expect(activeProviders(stateOn('2026-07-20', { region: 'south' }))).toEqual(['snow']);
     expect(activeProviders(null)).toEqual([]);
-    expect(experiencesUsing('snow').map((e) => e.id)).toEqual(['christmas', 'winter-wonderland']);
+    expect(experiencesUsing('snow').map((e) => e.id)).toEqual(['winter', 'winter-wonderland']);
     expect(experiencesUsing('rain')).toEqual([]);
   });
 
@@ -113,6 +124,11 @@ describe('iWeb’s Seasonal Engine', () => {
     expect(calendarStatus('christmas', state({ today: '2026-12-20' }), { snoozed: { christmas: '2026-12-15' } }).snoozed).toBe(true);
     expect(calendarStatus('christmas', state({ today: '2026-12-28' }), { snoozed: {} })).toMatchObject({ on: false, start: '2027-12-15', end: '2027-12-26' });
     expect(calendarStatus('winter-wonderland', state(), { snoozed: {} })).toBeNull();
+    // A season's dates are the region's.
+    expect(calendarStatus('winter', state({ today: '2026-12-20' }), { snoozed: {} })).toEqual({ on: true, snoozed: false, start: '2026-12-01', end: '2027-02-28' });
+    expect(calendarStatus('winter', state({ today: '2026-12-20', region: { id: 'south' } }), { snoozed: {} })).toEqual({ on: false, snoozed: false, start: '2027-06-01', end: '2027-08-31' });
+    expect(calendarStatus('winter', state({ today: '2026-12-20', region: { id: 'tropical-north' } }), { snoozed: {} })).toEqual({ on: false, snoozed: false, start: null, end: null });
+    expect(calendarStatus('winter', state({ today: '2027-01-20' }), { snoozed: { winter: '2026-12-01' } }).snoozed).toBe(true);
   });
 
   it('puts real dates in Settings’ words', () => {
@@ -124,5 +140,29 @@ describe('iWeb’s Seasonal Engine', () => {
     expect(dayLabel('not a date')).toBe('');
     expect(seasonalSummary({ ...state(), mode: 'auto', choice: 'auto', occasion: { name: 'Christmas', end: '2026-12-26' } })).toMatch(/^On now: Christmas, until .*26.*\.$/);
     expect(seasonalSummary({ ...state(), mode: 'auto', choice: 'auto', occasion: null, next: { name: 'Christmas', start: '2027-12-15' } })).toMatch(/^Nothing seasonal today\. Next: Christmas, from .*15/);
+  });
+
+  it('says in Settings what’s on, what the user chose, and the season', () => {
+    const day = (iso) => dayLabel(iso);
+    expect(seasonalSummary(stateOn('2026-12-24'))).toBe(`On now: Christmas, until ${day('2026-12-26')}, and Winter, until ${day('2027-02-28')}.`);
+    expect(seasonalSummary(stateOn('2027-01-10'))).toBe(`On now: Winter, until ${day('2027-02-28')}.`);
+    expect(seasonalSummary(stateOn('2026-12-24', { region: 'south' }))).toBe(`On now: Christmas, until ${day('2026-12-26')}.`);
+    expect(seasonalSummary(stateOn('2026-07-20'))).toBe(`Nothing seasonal today. Next: Winter, from ${day('2026-12-01')}.`);
+    const ww = { experiences: { 'winter-wonderland': { on: true } } };
+    expect(seasonalSummary(stateOn('2026-12-24', ww))).toBe(`On now: Christmas, until ${day('2026-12-26')}, and Winter Wonderland. Winter is on too: Winter Wonderland shows in its place.`);
+    // Manual and previews name what the user picked, and what comes with it.
+    expect(seasonalSummary(stateOn('2026-07-20', { mode: 'manual', manual: 'christmas' }))).toBe('Showing Christmas, as you chose, with Winter.');
+    expect(seasonalSummary(stateOn('2026-12-24', { mode: 'manual', manual: 'winter-wonderland' }))).toBe('Showing Winter Wonderland, as you chose, with Christmas.');
+    expect(seasonalSummary(stateOn('2026-07-20', { mode: 'manual', manual: 'winter', region: 'tropical-north' }))).toBe('Showing Winter, as you chose.');
+    expect(seasonalSummary(stateOn('2026-07-20', { mode: 'manual', manual: 'gone' }))).toBe('Choose what to show.');
+    const preview = engineOn('2026-12-24');
+    preview.preview('winter');
+    expect(seasonalSummary(preview.getState())).toBe('Previewing Winter for this session, with Christmas.');
+    expect(seasonalSummary(stateOn('2026-12-24', { mode: 'off' }))).toBe('Off: nothing seasonal is shown.');
+    // The region's season, and the next.
+    expect(seasonText(stateOn('2026-12-24'))).toEqual({ now: `Winter, until ${day('2027-02-28')}`, next: `Spring, from ${day('2027-03-01')}` });
+    expect(seasonText(stateOn('2026-10-15', { region: 'india' }))).toEqual({ now: `Post-monsoon, until ${day('2026-11-30')}`, next: `Winter, from ${day('2026-12-01')}` });
+    expect(seasonText(stateOn('2026-12-24', { region: 'tropical-north' }))).toEqual({ now: `Dry season, until ${day('2027-04-30')}`, next: `Wet season, from ${day('2027-05-01')}` });
+    expect(seasonText(null)).toBeNull();
   });
 });

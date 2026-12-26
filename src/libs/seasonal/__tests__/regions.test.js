@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, fromISO, toISO } from '../calendar.js';
-import { checkRegion, detectRegion, getRegion, listRegions, regionAt, regionForCountry, registerRegion, sameSeason, seasonOn } from '../regions.js';
+import {
+  SEASON_KINDS,
+  checkRegion,
+  detectRegion,
+  getRegion,
+  hasSeason,
+  kindName,
+  listRegions,
+  nextSeason,
+  regionAt,
+  regionForCountry,
+  registerRegion,
+  sameSeason,
+  seasonAfter,
+  seasonContext,
+  seasonOn,
+  seasonSamples,
+  seasonsFrom,
+} from '../regions.js';
 import { REGIONS as CALENDAR_COUNTRIES } from '../../calendar/holidays.js';
 
 const d = (iso) => fromISO(iso);
@@ -238,5 +256,152 @@ describe('the automatic region', () => {
     expect(detectRegion({ timeZone: 'Asia/Kolkata', language: 'hi-IN' })).toBeNull();
     expect(detectRegion({ country: 'auto' })).toBeNull();
     expect(detectRegion({ country: 'none', latitude: NaN })).toBeNull();
+  });
+});
+
+const span = (occ) => occ && `${toISO(occ.start)}..${toISO(occ.end)}`;
+
+describe('kinds of season', () => {
+
+  it('are six, and every region’s season is one of them, or none', () => {
+    expect(SEASON_KINDS.map((k) => k.id)).toEqual(['spring', 'summer', 'autumn', 'winter', 'monsoon', 'dry']);
+    expect(kindName('dry')).toBe('Dry Season');
+    expect(kindName('post-monsoon')).toBeNull();
+    const kinds = (id) => getRegion(id).seasons.map((s) => `${s.id}:${s.kind}`);
+    expect(kinds('north')).toEqual(['winter:winter', 'spring:spring', 'summer:summer', 'autumn:autumn']);
+    expect(kinds('south')).toEqual(['summer:summer', 'autumn:autumn', 'winter:winter', 'spring:spring']);
+    // India: winter, summer, the monsoon, and the post-monsoon months, its autumn.
+    expect(kinds('india')).toEqual(['winter:winter', 'summer:summer', 'monsoon:monsoon', 'post-monsoon:autumn']);
+    // The tropics: a wet season is a monsoon; the dry season is the dry season.
+    expect(kinds('tropical-north')).toEqual(['wet:monsoon', 'dry:dry']);
+    expect(kinds('tropical-south')).toEqual(['dry:dry', 'wet:monsoon']);
+    expect(kinds('east-africa')).toEqual(['hot-dry:dry', 'long-rains:monsoon', 'cool-dry:dry', 'short-rains:monsoon']);
+    // Between the equatorial monsoons, neither.
+    expect(kinds('equatorial')).toEqual(['northeast-monsoon:monsoon', 'first-inter-monsoon:null', 'southwest-monsoon:monsoon', 'second-inter-monsoon:null']);
+    expect(seasonOn('india', d('2026-10-15'))).toMatchObject({ id: 'post-monsoon', name: 'Post-monsoon', kind: 'autumn' });
+  });
+
+  it('a seasonal experience follows a kind (every winter, whatever a region calls it) or one season by its id', () => {
+    const india = seasonContext('india');
+    expect(span(india.season('autumn', d('2026-11-15')))).toBe('2026-10-01..2026-11-30');
+    expect(span(india.season('post-monsoon', d('2026-11-15')))).toBe('2026-10-01..2026-11-30');
+    expect(india.season('autumn', d('2026-09-15'))).toBeNull();
+    // Not every tropical country has the same wet months.
+    expect(span(seasonContext('tropical-north').season('monsoon', d('2026-07-01')))).toBe('2026-05-01..2026-10-31');
+    expect(span(seasonContext('tropical-south').season('monsoon', d('2027-01-15')))).toBe('2026-11-01..2027-04-30');
+    expect(span(seasonContext('east-africa').season('monsoon', d('2026-04-15')))).toBe('2026-03-01..2026-05-31');
+    expect(span(seasonContext('equatorial').season('monsoon', d('2026-06-15')))).toBe('2026-05-01..2026-09-30');
+    expect(seasonContext('equatorial').season('monsoon', d('2026-04-01'))).toBeNull(); // the inter-monsoon
+    expect(seasonContext('nowhere').season('winter', d('2026-12-25'))).toBeNull();
+    expect(hasSeason('tropical-north', 'winter')).toBe(false);
+    expect(hasSeason('india', 'autumn')).toBe(true);
+    expect(hasSeason('india', 'spring')).toBe(false);
+  });
+
+  it('two seasons of the same kind in a row are one occurrence of it', () => {
+    registerRegion({
+      id: 'test-long-winter',
+      name: 'Long winter',
+      seasons: seasonsFrom([
+        { id: 'early-winter', name: 'Early winter', kind: 'winter', start: '11-01' },
+        { id: 'deep-winter', name: 'Deep winter', kind: 'winter', start: '01-01' },
+        { id: 'spring', name: 'Spring', start: '03-01' },
+        { id: 'summer', name: 'Summer', start: '06-01' },
+        { id: 'autumn', name: 'Autumn', start: '09-01' },
+      ]),
+    });
+    const ctx = seasonContext('test-long-winter');
+    expect(span(ctx.season('winter', d('2026-11-15')))).toBe('2026-11-01..2027-02-28');
+    expect(span(ctx.season('winter', d('2027-02-01')))).toBe('2026-11-01..2027-02-28');
+    expect(span(ctx.season('deep-winter', d('2027-02-01')))).toBe('2027-01-01..2027-02-28'); // by id, just that one
+    expect(span(ctx.nextSeason('winter', d('2027-03-01')))).toBe('2027-11-01..2028-02-29');
+    // East Africa's two dry seasons and two rainy ones are apart: four occurrences a year.
+    expect(span(seasonContext('east-africa').season('dry', d('2026-07-01')))).toBe('2026-06-01..2026-09-30');
+  });
+
+  it('say what comes next: the next season, and the next time a kind comes', () => {
+    expect(seasonAfter('north', d('2026-12-25'))).toMatchObject({ id: 'spring', start: { y: 2027, m: 3, d: 1 } });
+    expect(seasonAfter('south', d('2026-12-25'))).toMatchObject({ id: 'autumn', start: { y: 2027, m: 3, d: 1 } });
+    expect(seasonAfter('india', d('2026-10-15'))).toMatchObject({ id: 'winter', start: { y: 2026, m: 12, d: 1 } });
+    expect(seasonAfter('tropical-north', d('2026-12-25'))).toMatchObject({ id: 'wet', kind: 'monsoon', start: { y: 2027, m: 5, d: 1 } });
+    expect(seasonAfter('nowhere', d('2026-12-25'))).toBeNull();
+    expect(span(nextSeason('north', 'winter', d('2026-07-01')))).toBe('2026-12-01..2027-02-28');
+    expect(span(nextSeason('north', 'winter', d('2026-12-25')))).toBe('2027-12-01..2028-02-29');
+    expect(span(nextSeason('south', 'winter', d('2026-12-25')))).toBe('2027-06-01..2027-08-31');
+    expect(nextSeason('tropical-south', 'winter', d('2026-12-25'))).toBeNull();
+  });
+
+  it('give an experience’s checks a winter that has a 29 February', () => {
+    expect(seasonSamples('north', 'winter').map((o) => span(o))).toEqual(['2023-12-01..2024-02-29', '2024-12-01..2025-02-28', '2025-12-01..2026-02-28']);
+    expect(seasonSamples('tropical-north', 'winter')).toEqual([]);
+  });
+});
+
+describe('more calendars: a country’s, a state’s, the user’s own', () => {
+  const YEAR = [
+    { id: 'winter', name: 'Winter', start: '11-15' },
+    { id: 'spring', name: 'Spring', start: '03-15' },
+    { id: 'summer', name: 'Summer', start: '06-15' },
+    { id: 'autumn', name: 'Autumn', start: '09-15' },
+  ];
+
+  it('seasonsFrom: a year from the day each season starts, always whole', () => {
+    const seasons = seasonsFrom(YEAR);
+    expect(seasons[0]).toEqual({ id: 'winter', name: 'Winter', schedule: { type: 'annual', start: { month: 11, day: 15 }, end: { month: 3, day: 14 } } });
+    expect(seasons[3].schedule.end).toEqual({ month: 11, day: 14 });
+    expect(checkRegion({ id: 'test-check', name: 'Check', seasons })).toEqual([]);
+    // Named after a kind, a season is that kind; any other has none, unless it says.
+    registerRegion({ id: 'test-kinds', name: 'Kinds', seasons: seasonsFrom([...YEAR.slice(0, 3), { id: 'fall', name: 'Fall', start: '09-15' }]) });
+    expect(getRegion('test-kinds').seasons.map((s) => s.kind)).toEqual(['winter', 'spring', 'summer', null]);
+    // Ending the day before 1 March: 29 February in a leap year, 28 otherwise.
+    registerRegion({ id: 'test-feb', name: 'Feb', seasons: seasonsFrom([{ id: 'winter', name: 'Winter', start: '12-01' }, { id: 'rest', name: 'Rest', kind: null, start: '03-01' }]) });
+    expect(toISO(seasonOn('test-feb', d('2027-01-10')).end)).toBe('2027-02-28');
+    expect(toISO(seasonOn('test-feb', d('2028-01-10')).end)).toBe('2028-02-29');
+  });
+
+  it('a state’s calendar is used for its places, its country’s elsewhere', () => {
+    // Tamil Nadu's rains come with the north-east monsoon, from October.
+    registerRegion({
+      id: 'test-tamil-nadu',
+      name: 'Tamil Nadu',
+      subdivisions: ['IN-TN'],
+      seasons: seasonsFrom([
+        { id: 'winter', name: 'Winter', start: '01-01' },
+        { id: 'summer', name: 'Summer', start: '03-01' },
+        { id: 'southwest-monsoon', name: 'South-west monsoon', kind: 'monsoon', start: '06-01' },
+        { id: 'northeast-monsoon', name: 'North-east monsoon', kind: 'monsoon', start: '10-01' },
+      ]),
+    });
+    expect(detectRegion({ country: 'IN', subdivision: 'IN-TN', latitude: 13.08, longitude: 80.27 })).toBe('test-tamil-nadu');
+    expect(detectRegion({ country: 'in', subdivision: 'in-tn' })).toBe('test-tamil-nadu');
+    expect(detectRegion({ country: 'IN', subdivision: 'IN-KL' })).toBe('india');
+    expect(detectRegion({ country: 'IN' })).toBe('india');
+    expect(detectRegion({ subdivision: 'IN-TN' })).toBe('test-tamil-nadu');
+    expect(detectRegion({ country: 'LK', subdivision: 'IN-TN' })).toBe('equatorial'); // not that country's
+    // Its two monsoons run together: one monsoon, June to December.
+    expect(span(seasonContext('test-tamil-nadu').season('monsoon', d('2026-11-15')))).toBe('2026-06-01..2026-12-31');
+  });
+
+  it('a country’s calendar is used there before the built-in table, and can be changed or moved', () => {
+    expect(regionForCountry('XK')).toBe('north');
+    registerRegion({ id: 'test-country', name: 'Test country', countries: ['XK'], seasons: seasonsFrom(YEAR) });
+    expect(regionForCountry('XK')).toBe('test-country');
+    expect(detectRegion({ country: 'XK', latitude: 42.66, longitude: 21.17 })).toBe('test-country');
+    expect(() => registerRegion({ id: 'test-other', name: 'Other', countries: ['XK'], seasons: seasonsFrom(YEAR) })).toThrow(/XK already has a region/);
+    // Changed in place (a user's own calendar, edited), then for no country at all.
+    registerRegion({ id: 'test-country', name: 'Test country', countries: ['XK'], seasons: seasonsFrom([{ ...YEAR[0], start: '12-01' }, ...YEAR.slice(1)]) }, { replace: true });
+    expect(toISO(seasonOn('test-country', d('2026-12-10')).start)).toBe('2026-12-01');
+    registerRegion({ id: 'test-country', name: 'Test country', seasons: seasonsFrom(YEAR) }, { replace: true });
+    expect(regionForCountry('XK')).toBe('north');
+  });
+
+  it('refuse what isn’t a calendar iWeb can follow', () => {
+    const seasons = seasonsFrom(YEAR);
+    expect(checkRegion({ id: 'test-bad-1', name: 'Bad', countries: ['India'], seasons })[0]).toMatch(/country codes/);
+    expect(checkRegion({ id: 'test-bad-2', name: 'Bad', subdivisions: ['TN'], seasons })[0]).toMatch(/subdivision codes/);
+    expect(checkRegion({ id: 'test-bad-3', name: 'Bad', seasons: seasonsFrom([{ id: 'wet', name: 'Wet', kind: 'rainy', start: '05-01' }, { id: 'dry', name: 'Dry', kind: 'dry', start: '11-01' }]) })[0]).toMatch(/kind must be one of/);
+    expect(checkRegion({ id: 'test-bad-4', name: 'Bad', seasons: seasonsFrom([{ id: 'winter', name: 'Winter', kind: 'summer', start: '05-01' }, { id: 'dry', name: 'Dry', start: '11-01' }]) })[0]).toMatch(/named after a kind/);
+    expect(checkRegion({ id: 'test-bad-5', name: 'Bad', seasons: seasonsFrom([{ id: 'a', name: 'A', start: '5-1' }, { id: 'b', name: 'B', start: '11-01' }]) })[0]).toMatch(/season “a”: schedule.start/);
+    expect(checkRegion({ id: 'test-bad-6', name: 'Bad', seasons: [{ id: 'a', name: 'A', schedule: { type: 'range', start: '2026-01-01', end: '2026-12-31' } }] })[0]).toMatch(/annual schedule/);
   });
 });

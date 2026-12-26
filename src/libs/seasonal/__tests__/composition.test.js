@@ -206,7 +206,7 @@ describe('a base and an occasion together', () => {
     const rival = { ...HARVEST, id: 'test-other-fair', name: 'Other Fair', priority: 50, options: undefined };
     const { engine } = setup({ at: new Date(2026, 7, 24, 9), experiences: [MONSOON, HARVEST, rival] });
     engine.evaluate();
-    expect(engine.getState().overlapping).toEqual([{ id: 'test-other-fair', name: 'Other Fair' }]);
+    expect(engine.getState().overlapping).toEqual([{ id: 'test-other-fair', name: 'Other Fair', role: 'occasion' }]);
   });
 
   it('hands an experience its options: the user’s values, or the defaults', async () => {
@@ -249,10 +249,11 @@ describe('the page’s data-season', () => {
     const { engine, page, p } = setup({ at: new Date(2026, 11, 24, 9) });
     engine.start();
     await vi.advanceTimersByTimeAsync(8000);
-    expect(page.documentElement.dataset.season).toBe('christmas');
+    expect(page.documentElement.dataset.season).toBe('winter christmas');
     p.set(normalizeSeasonal({ ...p.get(), mode: 'off' }));
     expect(engine.getState().shown).toEqual([]);
-    expect(page.documentElement.dataset.season).toBe('christmas'); // its lights are still going out
+    // Winter has no decorations to take down; Christmas's lights are still going out.
+    expect(page.documentElement.dataset.season).toBe('christmas');
     await vi.advanceTimersByTimeAsync(10000);
     expect(engine.getState().units).toEqual({});
     expect(page.documentElement.dataset.season).toBeUndefined();
@@ -261,12 +262,20 @@ describe('the page’s data-season', () => {
 
   it('goes when an experience’s decorations fail, whether loading or starting', async () => {
     for (const christmas of [{ fail: true }, { throwOnCreate: true }]) {
-      const { engine, page, warn } = setup({ at: new Date(2026, 11, 24, 9), christmas });
+      // Christmas alone (Winter switched off): nothing left on the page.
+      const alone = setup({ at: new Date(2026, 11, 24, 9), christmas, prefs: { experiences: { winter: { enabled: false } } } });
+      alone.engine.start();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(alone.engine.getState().units['experience:christmas']).toBe('failed');
+      expect(alone.page.documentElement.dataset.season).toBeUndefined();
+      expect(alone.warn).toHaveBeenCalled();
+      alone.engine.stop();
+      // Over Winter: the season stays.
+      const { engine, page } = setup({ at: new Date(2026, 11, 24, 9), christmas });
       engine.start();
       await vi.advanceTimersByTimeAsync(2000);
       expect(engine.getState().units['experience:christmas']).toBe('failed');
-      expect(page.documentElement.dataset.season).toBeUndefined();
-      expect(warn).toHaveBeenCalled();
+      expect(page.documentElement.dataset.season).toBe('winter');
       engine.stop();
     }
   });
