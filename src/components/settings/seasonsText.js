@@ -9,6 +9,14 @@ export function dayLabel(iso, withYear = false) {
   return new Date(d.y, d.m - 1, d.d).toLocaleDateString(undefined, withYear ? { day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' });
 }
 
+/**
+ * When an experience comes in a year (calendarWindows): 'from 1 December to 28 February', or
+ * 'from 1 May to 30 September, and from 1 December to 28 February'.
+ */
+export function windowsText(windows = []) {
+  return windows.map((w) => `from ${dayLabel(w.start)} to ${dayLabel(w.end)}`).join(', and ');
+}
+
 /** 'A'; 'A and B'; 'A, B and C'. */
 function and(names) {
   if (names.length < 2) return names[0] || '';

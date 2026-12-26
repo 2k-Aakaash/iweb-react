@@ -18,6 +18,14 @@
 //
 // States: waiting (its delay before it loads) → loading → entering → active → exiting → gone;
 // or failed, until it's no longer asked for (asking afresh later tries again).
+//
+// A unit that arrives as others leave, out and then in (a 'fade'), names them (`after`): when its
+// delay is over, it loads only once they've gone, not merely once their time is up. A unit
+// leaving finishes in its own last frame, which can come a little after its time (the rain
+// going as the snow arrives: one frame of both, otherwise). It waits HANDOVER_MS at most, should
+// one never finish.
+
+const HANDOVER_MS = 6000;
 
 export function createUnits({
   schedule = (fn, ms) => setTimeout(fn, ms),
@@ -111,16 +119,51 @@ export function createUnits({
         release(u);
         units.delete(u.id);
         emit();
+        unblock();
       });
   }
 
+  // Whether a unit still waits for one it arrives after: on the page, and not wanted again.
+  const waitsFor = (u) =>
+    u.after.some((id) => {
+      const other = units.get(id);
+      return Boolean(other) && other !== u && !other.wanted;
+    });
+
+  // Its delay is over: it loads, unless one it arrives after is still on its way out.
+  function ready(u) {
+    u.timer = 0;
+    if (!waitsFor(u)) {
+      load(u);
+      return;
+    }
+    u.blocked = true;
+    u.timer = schedule(() => {
+      u.blocked = false;
+      load(u);
+    }, HANDOVER_MS);
+  }
+
+  // Those waiting for others to go that may come now.
+  function unblock() {
+    for (const u of [...units.values()]) {
+      if (!u.blocked || waitsFor(u)) continue;
+      cancel(u.timer);
+      u.blocked = false;
+      load(u);
+    }
+  }
+
   function add(def) {
-    const u = { id: def.id, def, state: 'waiting', instance: null, config: null, gen: 0, timer: 0, wanted: true, leaving: false, error: null };
+    const u = { id: def.id, def, state: 'waiting', instance: null, config: null, gen: 0, timer: 0, wanted: true, leaving: false, error: null, after: def.after || [], blocked: false };
     units.set(def.id, u);
     if (def.enterDelay > 0) {
-      u.timer = schedule(() => load(u), def.enterDelay);
+      u.timer = schedule(() => ready(u), def.enterDelay);
       emit();
-    } else load(u);
+    } else {
+      ready(u);
+      if (u.blocked) emit();
+    }
   }
 
   function configure(u) {
@@ -176,8 +219,9 @@ export function createUnits({
 
   return {
     /**
-     * What should be running: [{ id, load, config, enterDelay, enterDuration, exitDuration }].
-     * Anything running that isn't listed leaves, after `exitDelay(id)` ms.
+     * What should be running: [{ id, load, config, enterDelay, enterDuration, exitDuration,
+     * after? }] (`after`: the ids of units it arrives after, once they've gone). Anything
+     * running that isn't listed leaves, after `exitDelay(id)` ms.
      */
     set(demand, { exitDelay = () => 0 } = {}) {
       if (disposed) return;
@@ -188,6 +232,7 @@ export function createUnits({
         if (u) keep(u, def);
         else add(def);
       }
+      unblock(); // one waited for may be wanted again, or gone without ever showing
     },
     /** Whether `id` is wanted (running, or on its way in). */
     has: (id) => Boolean(units.get(id)?.wanted),

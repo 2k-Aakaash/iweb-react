@@ -53,8 +53,11 @@ function engineOn(iso, over = {}) {
 const stateOn = (iso, over) => engineOn(iso, over).getState();
 
 describe('iWeb’s Seasonal Engine', () => {
-  it('has Christmas, Winter and Winter Wonderland, and the snow to draw them', () => {
-    expect(seasonalExperiences.list().map((e) => e.id)).toEqual(['christmas', 'winter', 'winter-wonderland']);
+  it('has Christmas, Winter, Monsoon and Winter Wonderland, and the snow and the rain to draw them', () => {
+    expect(seasonalExperiences.list().map((e) => e.id)).toEqual(['christmas', 'winter', 'monsoon', 'winter-wonderland']);
+    expect(seasonalExperiences.loader('monsoon')).toBeFalsy(); // the rain is all it has
+    expect(seasonalExperiences.get('monsoon')).toMatchObject({ category: 'season', role: 'base', schedule: { type: 'season', season: 'monsoon' }, regions: ['all'], island: { icon: 'rain' } });
+    expect(seasonalEffects.providerOf('rainfall').id).toBe('rain');
     expect(seasonalExperiences.loader('christmas')).toBeTypeOf('function');
     expect(seasonalExperiences.loader('winter')).toBeFalsy(); // the snow is all it has: nothing of its own to load
     expect(seasonalExperiences.get('winter')).toMatchObject({ category: 'season', role: 'base', schedule: { type: 'season', season: 'winter' }, regions: ['all'] });
@@ -116,7 +119,10 @@ describe('iWeb’s Seasonal Engine', () => {
     expect(activeProviders(stateOn('2026-07-20', { region: 'south' }))).toEqual(['snow']);
     expect(activeProviders(null)).toEqual([]);
     expect(experiencesUsing('snow').map((e) => e.id)).toEqual(['winter', 'winter-wonderland']);
-    expect(experiencesUsing('rain')).toEqual([]);
+    // Where it's the monsoon at Christmas, the rain draws it (and Christmas brings no snow there).
+    expect(activeProviders(stateOn('2026-12-24', { region: 'tropical-south' }))).toEqual(['rain']);
+    expect(experiencesUsing('rain').map((e) => e.id)).toEqual(['monsoon']);
+    expect(experiencesUsing('nothing-draws-this')).toEqual([]);
   });
 
   it('says where an experience with a calendar stands', () => {

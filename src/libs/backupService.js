@@ -14,6 +14,7 @@ import './dock/dockPrefs';
 import './theme/engine';
 import './theme/sounds';
 import './winter/prefs';
+import './rain/prefs';
 import './seasonal/prefs';
 import { announceReload } from './notes/notesStore';
 

@@ -5,12 +5,13 @@ import { controlsPref } from '../../libs/controlcenter/ccPrefs';
 import { MODES, QUALITIES, seasonalPref, setExperience, setSeasonal } from '../../libs/seasonal/prefs';
 import { listRegions } from '../../libs/seasonal/regions';
 import { optionValues } from '../../libs/seasonal/schema';
-import { dayLabel, seasonText, seasonalSummary } from './seasonsText';
+import { dayLabel, seasonText, seasonalSummary, windowsText } from './seasonsText';
 import { Select, Switch } from './seasonsControls';
 import { SETTINGS_PARTS } from '../seasonal/settingsParts';
 import {
   activeProviders,
   calendarStatus,
+  calendarWindows,
   experiencesUsing,
   playSoundscape,
   seasonal,
@@ -80,10 +81,11 @@ function CalendarExperience({ config, state, p }) {
   const key = (suffix) => `exp-${config.id}-${suffix}`;
   const md = ({ month, day }) => dayLabel(`2024-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
   const season = config.schedule.type === 'season';
-  // When it comes: a holiday's own dates; a season's, this year or next, by the region's calendar.
+  // When it comes: a holiday's own dates; a season's, this year or next, by the region's calendar
+  // (both of them, where the region has the season twice a year).
   let schedule = null;
-  if (config.schedule.type === 'annual') schedule = `${md(config.schedule.start)} to ${md(config.schedule.end)}`;
-  else if (season && cal?.start) schedule = `${dayLabel(cal.start)} to ${dayLabel(cal.end)}`;
+  if (config.schedule.type === 'annual') schedule = `from ${md(config.schedule.start)} to ${md(config.schedule.end)}`;
+  else if (season && cal?.start) schedule = windowsText(calendarWindows(config.id, state)) || `from ${dayLabel(cal.start)} to ${dayLabel(cal.end)}`;
   const absent = season && !cal?.start; // the region's calendar has no such season
   const lower = config.name.toLowerCase();
   const overlap = state.overlapping.find((o) => o.id === config.id);
@@ -92,7 +94,7 @@ function CalendarExperience({ config, state, p }) {
   if (shown && state.mode === 'preview') status = 'Previewing now.';
   else if (shown) status = cal?.on ? `On now, until ${dayLabel(cal.end)}.` : 'On now.';
   else if (absent) status = `Your region (${state.region.name}) has no ${lower}, so it doesn’t come by itself. Manual can still show it.`;
-  else if (!enabled) status = `Off. Turned on, it comes by itself every year${schedule ? `, from ${schedule}` : ''}.`;
+  else if (!enabled) status = `Off. Turned on, it comes by itself every year${schedule ? `, ${schedule}` : ''}.`;
   else if (cal?.snoozed) status = `Turned off for this ${season ? lower : 'year'}: it comes back next time by itself.`;
   else if (state.choice === 'off') status = 'Seasonal experiences are off.';
   else if (state.choice === 'manual') status = `Manual is showing ${seasonalExperiences.get(state.manual)?.name || 'something else'}.`;

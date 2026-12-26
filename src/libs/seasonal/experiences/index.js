@@ -8,9 +8,10 @@
 
 import { CHRISTMAS } from './christmas.js';
 import { WINTER } from './winter.js';
+import { MONSOON } from './monsoon.js';
 import { WINTER_WONDERLAND } from './winterWonderland.js';
 
-export const BUILT_IN_EXPERIENCES = [CHRISTMAS, WINTER, WINTER_WONDERLAND];
+export const BUILT_IN_EXPERIENCES = [CHRISTMAS, WINTER, MONSOON, WINTER_WONDERLAND];
 
 /** Registers them; `loaders`: { [id]: () => import(module) } for those with a module. */
 export function registerExperiences(registry, loaders = {}) {

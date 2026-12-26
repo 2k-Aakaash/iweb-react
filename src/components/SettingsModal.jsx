@@ -367,7 +367,7 @@ export default function SettingsModal({
   const tabs = [
     { id: 'general', name: 'General', group: 1 },
     { id: 'appearance', name: 'Appearance', group: 1 },
-    { id: 'seasons', name: 'Seasons', group: 1, keywords: ['seasonal', 'christmas', 'winter wonderland', 'snow', 'snowman'] },
+    { id: 'seasons', name: 'Seasons', group: 1, keywords: ['seasonal', 'christmas', 'winter wonderland', 'snow', 'snowman', 'monsoon', 'rain'] },
     { id: 'wallpaper', name: 'Wallpaper', group: 1 },
     { id: 'widgets', name: 'Widgets', group: 1 },
     { id: 'music', name: 'Music', group: 2 },

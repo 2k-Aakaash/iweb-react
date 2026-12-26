@@ -198,11 +198,18 @@ export function createSeasonalEngine({
         return !exit || instant(exit) ? 0 : exit.decorationsDelay ?? 0;
       };
       // In, while something else leaves: with 'fade' (the default), what arrives waits until
-      // what's leaving has gone, out and then in; with 'crossfade', the two overlap.
+      // what's leaving has gone, out and then in: for as long as that takes, and then until it
+      // has gone (units.js), including anything still on its way out from a change before.
+      // With 'crossfade', the two overlap.
       const enter = (res.composed.transitions || DEFAULT_TRANSITIONS).enter;
-      if (enter.type === 'fade' && leaving.length) {
-        const wait = Math.max(...leaving.map((id) => exitDelay(id) + (lastDemand.get(id)?.exitDuration ?? 0)));
-        for (const d of demand) if (!units.has(d.id)) d.enterDelay += wait;
+      const goingOut = Object.keys(units.snapshot()).filter((id) => !ids.has(id));
+      if (enter.type === 'fade' && goingOut.length) {
+        const wait = leaving.length ? Math.max(...leaving.map((id) => exitDelay(id) + (lastDemand.get(id)?.exitDuration ?? 0))) : 0;
+        for (const d of demand) {
+          if (units.has(d.id)) continue;
+          d.enterDelay += wait;
+          d.after = goingOut;
+        }
       }
       lastDemand = new Map(demand.map((d) => [d.id, d]));
       units.set(demand, { exitDelay });

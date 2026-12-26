@@ -231,3 +231,98 @@ describe('unit lifecycle', () => {
     u.dispose();
   });
 });
+
+// A unit's module that leaves `late` ms after its time is up (as an effect does, finishing in its
+// last frame), or never (Infinity).
+function leavesLate(log, late) {
+  const mod = fakeModule(log);
+  const { create } = mod.default;
+  mod.default.create = (args) => {
+    const instance = create(args);
+    instance.deactivate = ({ duration }) => {
+      log.push(['deactivate', `${args.id}#1`, duration]);
+      return late === Infinity ? new Promise(() => {}) : new Promise((resolve) => setTimeout(resolve, duration + late));
+    };
+    return instance;
+  };
+  return mod;
+}
+
+describe('arriving once others have gone (a fade)', () => {
+  let log;
+  let units;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    log = [];
+    units = createUnits({ warn: vi.fn() });
+  });
+  afterEach(() => {
+    units.dispose();
+    vi.useRealTimers();
+  });
+
+  it('waits until the one it arrives after has gone, not merely until its time is up', async () => {
+    units.set([unit('effect:rain', async () => leavesLate(log, 30))]);
+    await vi.advanceTimersByTimeAsync(100);
+    units.set([unit('effect:snow', async () => fakeModule(log), { enterDelay: 200, after: ['effect:rain'] })]);
+    await vi.advanceTimersByTimeAsync(200);
+    // Its time is up, but the rain is still finishing: no snow yet.
+    expect(units.snapshot()).toEqual({ 'effect:rain': 'exiting', 'effect:snow': 'waiting' });
+    await vi.advanceTimersByTimeAsync(30);
+    expect(kinds(log).slice(-3)).toEqual(['dispose effect:rain#1', 'create effect:snow#1', 'activate effect:snow#1']);
+  });
+
+  it('waits for one still on its way out from a change before', async () => {
+    units.set([unit('effect:rain', async () => fakeModule(log), { exitDuration: 1000 })]);
+    await vi.advanceTimersByTimeAsync(100);
+    units.set([]); // the rain leaves, over a second
+    await vi.advanceTimersByTimeAsync(300);
+    units.set([unit('effect:snow', async () => fakeModule(log), { after: ['effect:rain'] })]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(units.state('effect:snow')).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(kinds(log).slice(-3)).toEqual(['dispose effect:rain#1', 'create effect:snow#1', 'activate effect:snow#1']);
+  });
+
+  it('waits a while at most, should the other never finish leaving', async () => {
+    units.set([unit('effect:rain', async () => leavesLate(log, Infinity))]);
+    await vi.advanceTimersByTimeAsync(100);
+    units.set([unit('effect:snow', async () => fakeModule(log), { enterDelay: 200, after: ['effect:rain'] })]);
+    await vi.advanceTimersByTimeAsync(200 + 5999);
+    expect(units.state('effect:snow')).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(units.state('effect:snow')).toBe('entering');
+  });
+
+  it('comes at once if the one it waits for is wanted again (it stays: nothing leaves)', async () => {
+    const rain = async () => fakeModule(log);
+    units.set([unit('effect:rain', rain)]);
+    await vi.advanceTimersByTimeAsync(100);
+    units.set([unit('effect:snow', async () => fakeModule(log), { after: ['effect:rain'] })]);
+    expect(units.state('effect:snow')).toBe('waiting');
+    units.set([unit('effect:rain', rain), unit('effect:snow', async () => fakeModule(log), { after: ['effect:rain'] })]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(units.state('effect:snow')).toBe('entering');
+    expect(units.state('effect:rain')).toBe('entering'); // back: the same one, no second
+    expect(kinds(log).filter((k) => k.startsWith('create'))).toEqual(['create effect:rain#1', 'create effect:snow#1']);
+  });
+
+  it('dropped while it waits, it never starts, and its wait is given back', async () => {
+    units.set([unit('effect:rain', async () => leavesLate(log, Infinity))]);
+    await vi.advanceTimersByTimeAsync(100);
+    units.set([unit('effect:snow', async () => fakeModule(log), { after: ['effect:rain'] })]);
+    units.set([]);
+    expect(units.state('effect:snow')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(log.some((e) => e[1] === 'effect:snow#1')).toBe(false);
+  });
+
+  it('never waits for one that was never on the page', async () => {
+    units.set([unit('effect:rain', async () => fakeModule(log), { enterDelay: 500 })]);
+    units.set([unit('effect:snow', async () => fakeModule(log), { after: ['effect:rain'] })]);
+    expect(units.state('effect:rain')).toBeNull(); // dropped while waiting: gone at once
+    await vi.advanceTimersByTimeAsync(0);
+    expect(units.state('effect:snow')).toBe('entering');
+  });
+});

@@ -8,6 +8,8 @@ import { SNOW_EFFECTS, SNOW_INTERACTIONS, snowConfig } from '../../../libs/winte
 import { islandInfo } from '../../../libs/seasonal/index.js';
 import { islandModel, listNames, occasionText } from '../island.js';
 import { SEASONAL_ICONS } from '../icons.js';
+import { rainStatus } from '../../rain/rainHome.jsx';
+import { RAIN_DEFAULTS, RAIN_INTENSITIES } from '../../../libs/rain/prefs.js';
 
 // The Dynamic Island's content is worked out the same way for any experience: these use one
 // with no snow (and no effects at all) beside iWeb's Christmas.
@@ -130,6 +132,24 @@ describe('the Dynamic Island, for any experience', () => {
     engine.stop();
   });
 
+  it('Monsoon: the rain’s line and its button, urgent while the rain is paused', async () => {
+    const engine = engineAt(new Date(2026, 6, 15, 9), { region: 'india' });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    const part = (settings) => {
+      const { urgent, ...status } = rainStatus({ ...RAIN_DEFAULTS, ...settings });
+      return { status, urgent, actions: [{ id: 'pause-rain', label: settings.paused ? 'Resume rain' : 'Pause rain' }] };
+    };
+    const m = model(engine, [part({})]);
+    expect(m).toMatchObject({ id: 'monsoon', title: 'Monsoon', icon: 'rain', offLabel: 'Turn off Monsoon', controlsLabel: 'Monsoon controls' });
+    expect(m.text).toEqual({ short: 'Raining', long: 'Rain is falling' });
+    expect(m.actions.map((a) => a.id)).toEqual(['pause-rain']);
+    expect(model(engine, [part({ intensity: 'drizzle' })]).text.long).toBe('A drizzle is falling');
+    expect(model(engine, [part({ paused: true })]).text).toEqual({ short: 'Paused', long: 'Rain paused' });
+    expect(model(engine, []).text.long).toMatch(/^On until .*30/); // before the rain says anything
+    engine.stop();
+  });
+
   it('shows nothing for an experience that says nothing for the island', async () => {
     const engine = engineAt(new Date(2026, 6, 14, 9));
     engine.start();
@@ -156,5 +176,16 @@ describe('the island’s words', () => {
 
   it('has a glyph for every icon an experience may name', () => {
     for (const name of ICONS) expect(typeof SEASONAL_ICONS[name]).toBe('function');
+    expect(ICONS[0]).toBe('snowflake'); // new ones are added after it
+    expect(ICONS).toContain('rain');
+  });
+
+  it('the rain has a line for every rainfall setting', () => {
+    for (const { id } of RAIN_INTENSITIES) {
+      const s = rainStatus({ ...RAIN_DEFAULTS, intensity: id });
+      expect([id, s.short, s.urgent]).toEqual([id, 'Raining', false]);
+      expect(s.long).toMatch(/falling$/);
+    }
+    expect(rainStatus({ ...RAIN_DEFAULTS, intensity: 'nonsense' }).long).toBe('Rain is falling');
   });
 });

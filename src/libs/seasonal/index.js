@@ -2,8 +2,9 @@
 // and what the homepage reads from it.
 //
 // Loaded with the page: this file, the engine and its data (a few kB, no dependencies). The
-// effects' code (the snow's engine, WebGL renderer and physics) and each experience's own
-// module (Christmas's lights) are fetched only while something that's on needs them.
+// effects' code (the snow's engine, WebGL renderer and physics; the rain's engine and WebGL
+// renderer) and each experience's own module (Christmas's lights) are fetched only while
+// something that's on needs them.
 //
 //   seasonal          the engine (engine.js): seasonal.start() once the desktop is idle
 //                     (SeasonalHost), seasonal.preview(id), dismiss(), restore(fallback)
@@ -22,11 +23,13 @@ import { createSeasonalEngine } from './engine.js';
 import { createBudget } from './budget.js';
 import { ownerCost } from './frames.js';
 import { registerExperiences } from './experiences/index.js';
-import { fromISO, nextOccurrence, occurrenceOn, toISO } from './calendar.js';
+import { addDays, compareDates, fromISO, nextOccurrence, occurrenceOn, toISO } from './calendar.js';
 import { seasonContext } from './regions.js';
 import { SEASONAL_DEFAULTS, normalizeSeasonal, seasonalPref, setExperience, setSeasonal } from './prefs.js';
 import { SNOW_AUTO_CEILING, SNOW_EFFECTS, SNOW_FRAME_RATES, SNOW_INTERACTIONS, snowConfig } from '../winter/effectConfig.js';
 import { setWinter, winterPref } from '../winter/prefs.js';
+import { RAIN_AUTO_CEILING, RAIN_EFFECTS, RAIN_FRAME_RATES, rainConfig } from '../rain/effectConfig.js';
+import { rainPref } from '../rain/prefs.js';
 import { holidayRegionPref } from '../calendar/calendarPrefs.js';
 import { cachedWeather, isFallbackPlace, savedCity } from '../weather/weatherData.js';
 import { notifyOnce } from '../notifications/notifications.js';
@@ -54,6 +57,17 @@ seasonalEffects.register({
   settings: winterPref, // the snow's own settings (Settings → Seasons → Snow)
   load: () => import('../../components/winter/snowEffect.js'),
   configure: snowConfig,
+});
+
+seasonalEffects.register({
+  id: 'rain',
+  name: 'Rain',
+  provides: RAIN_EFFECTS,
+  frameRates: RAIN_FRAME_RATES, // it draws with WebGL, or Canvas 2D where WebGL isn't available
+  autoCeiling: RAIN_AUTO_CEILING,
+  settings: rainPref, // the rain's own settings (Settings → Seasons → Rain)
+  load: () => import('../../components/rain/rainEffect.js'),
+  configure: rainConfig,
 });
 
 // ── The frame budget every effect shares (budget.js) ──
@@ -210,7 +224,10 @@ const getBudget = () => budgetState;
 /** The frame budget's seats and its recent changes (budget.js: state), re-rendering on change. */
 export const useSeasonalBudget = () => useSyncExternalStore(seasonalBudget.subscribe, getBudget, getBudget);
 
-/** The ids of the effect providers drawing what's on now ('snow'), in registration order. */
+/**
+ * The ids of the effect providers drawing what's on now ('snow', 'rain'), in the order of the
+ * effects asked for (the base's before the occasion's).
+ */
 export const activeProviders = (state) => seasonalEffects.plan(state?.effects || []).providers.map((p) => p.provider.id);
 
 /** The experiences that use an effect provider (for "Used by Christmas and Winter Wonderland"). */
@@ -256,6 +273,26 @@ export function calendarStatus(id, state, p = seasonalPref.get()) {
   const occ = occurrenceOn(config.schedule, date, ctx);
   const next = occ || nextOccurrence(config.schedule, date, ctx);
   return { on: Boolean(occ), snoozed: Boolean(occ && p.snoozed?.[id] === occ.key), start: next ? toISO(next.start) : null, end: next ? toISO(next.end) : null };
+}
+
+/**
+ * When an experience with a calendar comes in a year: its occurrences in the year from today's
+ * (or the next) one, in order, as ISO dates ([{ start, end }]). Two where the region's season
+ * comes twice a year (the equatorial monsoons, East Africa's long and short rains); one for most.
+ */
+export function calendarWindows(id, state) {
+  const config = seasonalExperiences.get(id);
+  const date = fromISO(state?.today);
+  if (!config || config.schedule.type === 'manual' || !date) return [];
+  const ctx = seasonContext(state.region?.id || 'north');
+  const first = occurrenceOn(config.schedule, date, ctx) || nextOccurrence(config.schedule, date, ctx);
+  if (!first) return [];
+  const last = addDays(first.start, 364);
+  const out = [];
+  for (let occ = first; occ && compareDates(occ.start, last) <= 0 && out.length < 4; occ = nextOccurrence(config.schedule, occ.end, ctx)) {
+    out.push({ start: toISO(occ.start), end: toISO(occ.end) });
+  }
+  return out;
 }
 
 // Development: the engine owns the page's seasonal layers, WebGL context and timers, so an edit

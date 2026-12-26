@@ -42,7 +42,7 @@ export const DEFAULT_TRANSITIONS = Object.freeze({
 
 // The glyphs iWeb can draw for an experience (its Dynamic Island art, its Control Center
 // icon): components/seasonal/seasonalIcons.jsx draws each one (a test keeps the two in step).
-export const ICONS = ['snowflake'];
+export const ICONS = ['snowflake', 'rain'];
 
 // Every field an experience may have; anything else is refused.
 export const FIELDS = [

@@ -1,4 +1,5 @@
 import SnowSettings from '../winter/SnowSettings';
+import RainSettings from '../rain/RainSettings';
 
 // Each effect provider's settings in Settings → Seasons, by provider id: a component given
 // { active, usedBy, interactions } (active: something on now uses it; usedBy: the experiences
@@ -7,4 +8,5 @@ import SnowSettings from '../winter/SnowSettings';
 
 export const SETTINGS_PARTS = Object.freeze({
   snow: SnowSettings,
+  rain: RainSettings,
 });

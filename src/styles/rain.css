@@ -1,0 +1,14 @@
+/* The rain (libs/rain, components/rain). Loaded with it, only while it's on.
+   Its one canvas: fixed over the wallpaper and under everything else (its z-index is set with
+   it, the same as the snow's sky), never taking the pointer. */
+
+.rain-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+}

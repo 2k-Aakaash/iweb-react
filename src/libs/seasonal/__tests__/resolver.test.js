@@ -17,6 +17,7 @@ function iweb() {
 const resolve = (registry, iso, p = prefs(), extra = {}) => resolveExperiences({ registry, date: d(iso), prefs: p, region: 'north', ...extra });
 const ids = (res) => res.shown.map((e) => e.id);
 const SNOW = ['snowfall', 'snow-accumulation'];
+const RAIN = ['rainfall', 'overcast', 'drops-on-glass', 'distant-lightning'];
 const TROPICS = ['tropical-north', 'tropical-south', 'equatorial', 'east-africa'];
 
 describe('which experiences are on', () => {
@@ -59,9 +60,15 @@ describe('which experiences are on', () => {
     expect(south.composed.effects).toEqual([]);
     expect(south.composed.interactions).toEqual([]);
     expect(south.composed.soundscape.scene).toBe('fireside');
-    for (const region of TROPICS) {
+    // The northern tropics are in their dry season: Christmas alone.
+    const dry = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region: 'tropical-north' });
+    expect([ids(dry), dry.composed.effects]).toEqual([['christmas'], []]);
+    // Where it's the monsoon (the southern tropics' wet season, the equator's northeast monsoon,
+    // East Africa's short rains), Christmas comes over the region's Monsoon: rain, never snow.
+    for (const [region, key] of [['tropical-south', '2026-11-01'], ['equatorial', '2026-12-01'], ['east-africa', '2026-10-01']]) {
       const res = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region });
-      expect([region, ids(res), res.composed.effects]).toEqual([region, ['christmas'], []]);
+      expect([region, ids(res), res.composed.effects]).toEqual([region, ['monsoon', 'christmas'], RAIN]);
+      expect([region, res.base.occurrence.key]).toEqual([region, key]);
     }
     // India's winter is December to February: Winter and Christmas, as in the north.
     const india = resolveExperiences({ registry: iweb(), date: d('2026-12-25'), prefs: prefs(), region: 'india' });
@@ -325,13 +332,16 @@ describe('extensibility (test fixtures, not shipped)', () => {
     // March is autumn in the south; not in the north.
     expect(resolveExperiences({ registry: r, date: d('2026-03-15'), prefs: prefs(), region: 'south' }).base.id).toBe('autumn');
     expect(resolveExperiences({ registry: r, date: d('2026-03-15'), prefs: prefs(), region: 'north' }).shown).toEqual([]);
-    // India's post-monsoon months are its autumn: October and November, not September's monsoon.
+    // India's post-monsoon months are its autumn: October and November, not September's monsoon
+    // (that's Monsoon's).
     const india = resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region: 'india' });
     expect(india.base.id).toBe('autumn');
     expect(india.base.occurrence.key).toBe('2026-10-01');
-    expect(resolveExperiences({ registry: r, date: d('2026-09-15'), prefs: prefs(), region: 'india' }).shown).toEqual([]);
-    // The tropics have no autumn: nothing, rather than the wrong season.
-    for (const region of TROPICS) expect(resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region }).shown).toEqual([]);
+    expect(ids(resolveExperiences({ registry: r, date: d('2026-09-15'), prefs: prefs(), region: 'india' }))).toEqual(['monsoon']);
+    // The tropics have no autumn: never the wrong season (where it's the wet season on 1 October,
+    // it's Monsoon; elsewhere, nothing).
+    const tropics = Object.fromEntries(TROPICS.map((region) => [region, ids(resolveExperiences({ registry: r, date: d('2026-10-01'), prefs: prefs(), region }))]));
+    expect(tropics).toEqual({ 'tropical-north': ['monsoon'], 'tropical-south': [], equatorial: [], 'east-africa': ['monsoon'] });
     // Its phases: a gentle start, all there from its 30th day, fading in its last week.
     expect(north.base.level).toBeCloseTo(0.3 + 0.7 * (30 / 30)); // 1 October is day 30
     const lastDay = resolveExperiences({ registry: r, date: d('2026-11-30'), prefs: prefs(), region: 'north' });
@@ -361,7 +371,9 @@ describe('extensibility (test fixtures, not shipped)', () => {
     expect(res.occasion.id).toBe('festival-of-lights');
     expect(resolveExperiences({ registry: r, date: d('2026-11-08'), prefs: prefs(), region: 'north' }).shown).toEqual([]);
     expect(nextExperience({ registry: r, date: d('2026-12-01'), prefs: prefs(), region: 'india' })).toMatchObject({ id: 'christmas' });
-    expect(nextExperience({ registry: r, date: d('2027-01-01'), prefs: prefs(), region: 'india' }).id).toBe('festival-of-lights');
+    // After New Year, India's monsoon comes first (June); after it has begun, the festival.
+    expect(nextExperience({ registry: r, date: d('2027-01-01'), prefs: prefs(), region: 'india' })).toMatchObject({ id: 'monsoon', start: { y: 2027, m: 6, d: 1 } });
+    expect(nextExperience({ registry: r, date: d('2027-06-01'), prefs: prefs(), region: 'india' }).id).toBe('festival-of-lights');
   });
 
   it('candidates lists everything on today, before composition', () => {

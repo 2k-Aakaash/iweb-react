@@ -2,15 +2,16 @@
 
 iWeb changes with the year. An **experience** is something seasonal on the desktop. The Seasonal Engine decides which experiences are on today, and runs what they need. It doesn't draw any of it itself.
 
-There are three:
+There are four:
 
 - **Winter**, a season: snow on the wallpaper through the user's winter months, by their region's calendar (December to February in the north and in India, June to August in the south, never in the tropics).
-- **Christmas**, a holiday laid over whatever season it is: lights on the Dock, a countdown, greetings, and a Santa hat for the snowman wherever it's snowing. It brings no snow of its own.
+- **Monsoon**, a season: a calm rainy day over the wallpaper (rain, an overcast sky, a few drops on the glass) through the region's monsoon or wet season, by the same calendars (June to September in India, May to October in the Northern Tropics, November to April in the Southern Tropics, both monsoons in the equatorial region and both rainy seasons in East Africa; never in the temperate north or south).
+- **Christmas**, a holiday laid over whatever season it is: lights on the Dock, a countdown, greetings, and a Santa hat for the snowman wherever it's snowing. It brings no snow or rain of its own.
 - **Winter Wonderland** (3.5's snow, on whenever the user switches it on), which takes the season's place while it's on.
 
-All three share one snow. So in December, the Northern Hemisphere and India get Winter with Christmas over it, and the Southern Hemisphere gets Christmas in summer, without snow. When Christmas ends, Winter carries on.
+Winter and Winter Wonderland share one snow, which Christmas only dresses. So in December, the Northern Hemisphere and India get Winter with Christmas over it, the Southern Tropics get Christmas over the Monsoon's rain, and the temperate south gets Christmas in summer, with neither. When Christmas ends, the season carries on.
 
-The year has six kinds of season (spring, summer, autumn, winter, the monsoon and the dry season), and each region's calendar says which is when (see 13). Only Winter is built; the others are kinds a future experience can follow.
+The year has six kinds of season (spring, summer, autumn, winter, the monsoon and the dry season), and each region's calendar says which is when (see 13). Winter and Monsoon are built; the others are kinds a future experience can follow. Only one season shows at a time, so the snow and the rain are never on the page together.
 
 The design rules:
 
@@ -38,14 +39,15 @@ The design rules:
 | The engine | `src/libs/seasonal/engine.js` |
 | The user's choices (a stored pref) | `src/libs/seasonal/prefs.js` |
 | iWeb's engine: registrations, settings adapter, region signals, soundscape offer, hooks | `src/libs/seasonal/index.js` |
-| The experiences | `src/libs/seasonal/experiences/` (`christmas.js`, `winter.js`, `winterWonderland.js`, `index.js`) |
+| The experiences | `src/libs/seasonal/experiences/` (`christmas.js`, `winter.js`, `monsoon.js`, `winterWonderland.js`, `index.js`) |
 | The snow effect | `src/libs/winter/effectConfig.js` (config, main bundle); `src/components/winter/snowEffect.js` (provider, lazy); `src/libs/winter/` (the simulation: [WINTER.md](WINTER.md)) |
+| The rain effect | `src/libs/rain/effectConfig.js`, `prefs.js`, `status.js` (config, settings and status, main bundle); `src/components/rain/rainEffect.js` (provider, lazy); `src/libs/rain/` (lazy: `engine.js`, the renderers `webgl.js` and `draw.js`, `sprites.js`, `quality.js`, and the pure simulation `rainfall.js`, `glass.js`, `weather.js`); `src/styles/rain.css` |
 | Christmas's decorations | `src/components/seasonal/christmas/` (`module.js`, `lights.js`), `src/styles/seasonal-christmas.css` (lazy) |
 | Mounting | `src/components/seasonal/SeasonalHost.jsx` (in `App.jsx`) |
 | The homepage's seasonal surfaces (any experience) | the greeting (`Quote.jsx`); the Dynamic Island (`Music.jsx`, `seasonal/SeasonalIsland.jsx`, `seasonal/island.js`); Control Center's Seasons tile and module (`controlcenter/ControlTiles.jsx`, `seasonal/SeasonalControlView.jsx`); glyphs (`seasonal/icons.js`, `seasonal/seasonalIcons.jsx`) |
-| Each effect's UI parts, by provider id | `src/components/seasonal/homeParts.js`, `controlParts.js`, `settingsParts.js`; the snow's: `src/components/winter/snowHome.jsx`, `SnowControls.jsx`, `SnowSettings.jsx` |
+| Each effect's UI parts, by provider id | `src/components/seasonal/homeParts.js`, `controlParts.js`, `settingsParts.js`; the snow's: `src/components/winter/snowHome.jsx`, `SnowControls.jsx`, `SnowSettings.jsx`; the rain's: `src/components/rain/rainHome.jsx`, `RainControls.jsx`, `RainSettings.jsx`, `rainIcons.jsx` |
 | Settings → Seasons, and the row in Appearance | `src/components/settings/SeasonsPane.jsx`, `seasonsControls.jsx`, `seasonsText.js` |
-| Tests | `src/libs/seasonal/__tests__/` (14 files), `src/components/seasonal/__tests__/island.test.js`; the snow's config in `src/libs/winter/__tests__/winter.test.js` (see Testing) |
+| Tests | `src/libs/seasonal/__tests__/` (14 files), `src/components/seasonal/__tests__/` (`island.test.js`, `lights.test.js`); the snow's config in `src/libs/winter/__tests__/winter.test.js`; the rain's in `src/libs/rain/__tests__/` (4 files, and `fakeGL.js`, a fake WebGL context) and `src/components/rain/__tests__/` (2 files) (see Testing) |
 
 ## 1. Architecture
 
@@ -69,7 +71,8 @@ The design rules:
                  units.js: load, activate, update, pause, deactivate, dispose
                      │                                     │
                      ▼                                     ▼
-       effect providers (snow: libs/winter)   experience modules (Christmas's lights)
+  effect providers (snow: libs/winter,     experience modules (Christmas's lights)
+                    rain: libs/rain)
                                           │
               state (useSeasonal) ────────┴──► greeting, island, Control Center, Settings
 ```
@@ -267,8 +270,8 @@ Christmas ends on the 27th, and Winter's snow carries on, never restarted, with 
 
 iWeb already has a feature called **Atmosphere**: ambient soundscapes ([ATMOSPHERE.md](ATMOSPHERE.md)). So the spec's Atmosphere Engine is called **effects** in the code: the effect registry, its providers, the shared frame and the units that run them. Experiences use Atmosphere only to offer a soundscape.
 
-- **An effect** is a thing an experience asks for by id: `snowfall`, `snow-accumulation`. Future ones would be ids like `falling-leaves` or `rain`.
-- **A provider draws effects.** Each effect has exactly one provider. One provider may draw several effects in one renderer and one loop: the snow draws the snowfall, the lying snow and the pointer's wind.
+- **An effect** is a thing an experience asks for by id: the snow's `snowfall` and `snow-accumulation`, the rain's `rainfall`, `overcast`, `drops-on-glass` and `distant-lightning`. Future ones would be ids like `falling-leaves`.
+- **A provider draws effects.** Each effect has exactly one provider. One provider may draw several effects in one renderer and one loop: the snow draws the snowfall, the lying snow and the pointer's wind; the rain draws its four in one canvas.
 
 ```js
 seasonalEffects.register({
@@ -284,7 +287,22 @@ seasonalEffects.register({
 });
 ```
 
-`frameRates` and `autoCeiling` are what the effect asks of the frame budget (below). They're checked at registration: `frameRates` must give all four levels, each 1–120. A provider has only the fields above (`id`, `name`, `provides`, `interactions`, `frameRates`, `autoCeiling`, `load`, `settings`, `configure`); any other is refused, so a definition can't promise something nothing reads. What it draws with (the snow: WebGL, and Canvas 2D when WebGL isn't available) is its own module's business.
+`frameRates` and `autoCeiling` are what the effect asks of the frame budget (below). They're checked at registration: `frameRates` must give all four levels, each 1–120. A provider has only the fields above (`id`, `name`, `provides`, `interactions`, `frameRates`, `autoCeiling`, `load`, `settings`, `configure`); any other is refused, so a definition can't promise something nothing reads. What it draws with (the snow and the rain: WebGL, and Canvas 2D when WebGL isn't available) is its own module's business.
+
+The rain registers the same way, with no interactions:
+
+```js
+seasonalEffects.register({
+  id: 'rain',
+  name: 'Rain',
+  provides: ['rainfall', 'overcast', 'drops-on-glass', 'distant-lightning'],
+  frameRates: { low: 24, balanced: 30, high: 30, ultra: 60 },
+  autoCeiling: 'high',
+  settings: rainPref,                // rain_settings: intensity, wind, overcast, drops, lightning, paused
+  load: () => import('../../components/rain/rainEffect.js'),
+  configure: rainConfig,
+});
+```
 
 - **`plan(effects)`** says which providers the composed effects need. An effect nobody draws yet is skipped, never fatal, so a definition can name an effect before it exists.
 - **`configure(context)`** turns the engine's context into the provider's config. The context:
@@ -307,6 +325,7 @@ seasonalEffects.register({
   - The budget is a few comparisons per frame and holds nothing while no effect runs.
 - **Renderers:**
   - The snow uses one WebGL context for its whole sky (two programs), with a Canvas 2D fallback.
+  - The rain uses one canvas at z-index 1 (under everything, like the snow's sky), drawn with WebGL in three passes a frame: the overcast sky, its clouds and any lightning in one full-screen triangle; one instanced quad per falling drop; one per drop on the glass. Without WebGL (or `ANGLE_instanced_arrays`), it draws the same scene with Canvas 2D at fewer drops, and if the GPU drops the context, it carries on with Canvas 2D on a new canvas in the old one's place. WebGL was chosen by measurement: its cost stayed flat as drops and pixels grew, while Canvas 2D's rose (`PHASE_01_2_IMPLEMENTATION_REPORT.md`). It draws at its level's frame rate on a schedule, so a 100 Hz display still gets 30 frames a second, and it asks for no frames while it's paused, held still or hidden. Settings says which it draws with, and why when it isn't WebGL: none here, WebGL still in use by another seasonal effect as it started, or the GPU dropped it.
   - Christmas's lights are plain elements, with no canvas. Lighting up and going out are CSS transitions. The twinkle is a paused Web Animation on each lit bulb's glow, its time set about 8 times a second as a follower (above). It isn't a CSS animation: an endless one makes the compositor redraw the whole page at the display's rate (see Performance, measured).
   - A future effect picks whichever is cheapest for it. There's no renderer per experience.
 
@@ -348,12 +367,13 @@ Everything but `create` and `dispose` is optional.
   - Then the snowfall dies away over `exit.effectsDuration`.
   - The decorations follow `exit.decorationsDelay` later, over `exit.duration`.
 - **The type** sets how an experience arrives while another leaves (a Manual switch, or one season giving way to the next):
-  - `fade` (the default): what arrives waits until what's leaving has gone, out and then in;
+  - `fade` (the default): what arrives waits until what's leaving has gone, out and then in. It waits for the leaving units themselves, not only the clock: an arriving unit is given `after` (every unit then on its way out, including one still leaving from an earlier change) and loads only once those are gone, or after 6 s at most (`HANDOVER_MS`), so a unit that never finishes can't hold the next one back. A real effect finishes leaving in its last drawn frame, a little after its time; before Phase 01.2 the next one started on the timer alone, and the snow and the rain could share the page for a frame (found in the browser, see `PHASE_01_2_IMPLEMENTATION_REPORT.md`);
   - `crossfade`: the two overlap;
   - `none`: instant, with no durations and no delays.
 
   An effect both experiences use (the snow, from Winter Wonderland to Christmas) never leaves at all. It's updated in place.
 - **Christmas:** in, 1.2 s; the snow 0.7 s later, over 4.5 s. Out, the snow over 2.6 s; the lights 2.2 s later, over 1.6 s.
+- **Monsoon:** the rain arrives over 6 s (it begins at the top and fills in under a darkening sky) and leaves over 4 s (no new drops start, the sky clears). With Christmas on, the composed transitions are Christmas's, as with the snow.
 - **The page itself never changes abruptly:** no layout shift, and the wallpaper and themes are untouched.
 
 **The snow's instance** (`snowEffect.js`):
@@ -361,6 +381,12 @@ Everything but `create` and `dispose` is optional.
 - `activate` fades the snow in (`show`), then lets it settle and be touched.
 - `deactivate` reverses that (`hide`).
 - `dispose` saves the snowman and the lying snow, then gives back the WebGL context (`WEBGL_lose_context`), its canvases, listeners and timers.
+
+**The rain's instance** (`rainEffect.js`):
+
+- `activate` shows the rain (`show`), `update` passes it new config, `pause` and `resume` stop and restart it entirely (a hidden tab), `deactivate` lets it die away (`hide`).
+- Held still (paused, Reduce Motion or Animations off), it's drawn once and asks for no frames; arriving or leaving is then one CSS opacity transition.
+- `dispose` gives back its canvas, its WebGL context (`WEBGL_lose_context`), sprites, listeners, timers, frames and its seat in the frame budget. It saves nothing: there's nothing of the rain to keep.
 
 **Christmas's instance** (`christmas/module.js`):
 
@@ -417,6 +443,7 @@ seasonal_settings (mirror iweb:seasonal)
   - **A failed write** (storage full, or iWebDB unavailable) is logged and never thrown. The setting stays in effect for the session and in its localStorage copy, and the next change writes the whole value again. This is how all of iWeb's prefs behave (`storedPref.js`).
 - **The snow's own prefs:** `winter_settings` (its settings, and Winter Wonderland's switch, as in 3.5) and `winter_world` (the snowman and the lying snow).
   - **The snowman is never deleted** because Christmas ended. He's there the next time snow falls: next Christmas, Winter Wonderland, or a preview.
+- **The rain's own prefs:** `rain_settings` (mirror `iweb:rain`): `{ paused, intensity: 'drizzle' | 'light' | 'moderate' | 'heavy', wind: 0–100, overcast, drops, lightning }`, each field checked on its own like the rest (`normalizeRain`). Nothing of the rain's scene is saved.
 - **Never saved:** flakes, particles, clumps or a preview. They're made again on start.
 - **Writes:**
   - Settings are written only when the user changes one.
@@ -431,10 +458,11 @@ seasonal_settings (mirror iweb:seasonal)
 - **What's in the main bundle:**
   - the calendar, regions, schema, registries, resolver, units, clock, frame budget and engine;
   - the experience definitions (data), the prefs, the snow's config function, `SeasonalHost`, the island and the Seasons tile with the snow's line for them.
-  - None of it touches the GPU. Phase 00.5 added 5.5 kB to the main bundle (2.4 kB gzipped): the generic island and tile, the regions' tables, day references and the budget. Phase 01.1 added 5.3 kB (1.6 kB with gzip -9): Winter's definition, the kinds of season, the regions' new registrations and the resolver's Manual rules. `astro.js` isn't imported, so it isn't in any bundle.
+  - None of it touches the GPU. Phase 00.5 added 5.5 kB to the main bundle (2.4 kB gzipped): the generic island and tile, the regions' tables, day references and the budget. Phase 01.1 added 5.3 kB (1.6 kB with gzip -9): Winter's definition, the kinds of season, the regions' new registrations and the resolver's Manual rules. Phase 01.2 added 4.4 kB (1.3 kB with gzip -9): Monsoon's definition, the rain's config, settings and status, its island line, Control Center controls and icon, and the handover in `units.js`. `astro.js` isn't imported, so it isn't in any bundle.
 - **What's fetched only while it's needed:**
   - Christmas's module and its CSS (4.9 kB and 2.4 kB);
   - the snow effect: the snow engine, its physics, renderer and controls (73 kB, 29 kB gzipped);
+  - the rain effect: its engine, both renderers, sprites and simulation (30 kB, 11.6 kB gzipped, and 0.15 kB of CSS);
   - Control Center's Seasons module (3.4 kB and 2.9 kB of CSS), the first time it's opened;
   - Settings → Seasons, with Settings.
 - **Starting costs nothing:**
@@ -449,13 +477,13 @@ seasonal_settings (mirror iweb:seasonal)
 - **Quality** (Settings → Seasons → Performance) is shared by every effect:
   - Automatic, Low, Balanced, High or Ultra (Ultra is kept from 3.5).
   - Automatic starts from the screen's size and what WebGL offers, steps down when frames run long, and back up, more cautiously, when there's room.
-- **Reduce Motion** (the system's) and the Animations switch both reach every experience and effect as `animations: false`: the snow holds still and the lights stop twinkling. The engine follows the system's setting live.
+- **Reduce Motion** (the system's) and the Animations switch both reach every experience and effect as `animations: false`: the snow and the rain hold still (the rain drawn once, with no lightning) and the lights stop twinkling. The engine follows the system's setting live.
 - **Interactions are pointer listeners on the window.** They act only on presses that land on the desktop itself, so the homepage's own controls never pay for them.
 - **No React state per frame.** Effects draw on their own canvases and elements; React re-renders only when the engine's state changes (an experience arrives or leaves, a day turns, a setting changes) or an effect's status does (a snowman finished).
 
 ## 11. Registering a future seasonal experience: Autumn
 
-Autumn isn't in this release. These are the steps a future developer would take. **No file in the engine changes:** not `engine.js`, `resolver.js`, `units.js`, `calendar.js` or `registry.js`.
+Autumn isn't in this release. These are the steps a future developer would take. **No file in the engine changes:** not `engine.js`, `resolver.js`, `units.js`, `calendar.js` or `registry.js`. Monsoon was added exactly this way: its definition, its effect's registration and its UI parts, plus its island icon (`'rain'` in `schema.js`'s `ICONS`, with its glyph in `icons.js`). (Phase 01.2 did change `units.js` and `engine.js`, but to fix the fade's handover for any two effects, which two base effects in a row first exposed; see section 7.)
 
 **1. Write its definition** (data), in `src/libs/seasonal/experiences/autumn.js`:
 
@@ -492,7 +520,7 @@ registerExperiences(seasonalExperiences, {
 
 - the engine turns Autumn on in the user's autumn, and off after it, every year, in any region with one;
 - Settings → Seasons lists it, with its switch, its status (the dates of the user's autumn, or that their region has none) and a **Preview Autumn** button; Manual can choose it;
-- Halloween (an occasion) would compose over it. Winter is built exactly this way (`experiences/winter.js`), with the snow as its effect.
+- Halloween (an occasion) would compose over it. Winter is built exactly this way (`experiences/winter.js`), with the snow as its effect, and Monsoon (`experiences/monsoon.js`) with the rain.
 
 **5. Test it** the way `resolver.test.js` tests its fixtures:
 
@@ -557,7 +585,7 @@ seasonalEffects.register({
 - **Own everything you create, and give all of it back in `dispose`.** That includes a WebGL context: call `WEBGL_lose_context`, don't wait for garbage collection. The engine calls `dispose` once the effect is no longer needed.
 - **No React state per frame.** Draw on your own canvas or elements. React only renders an optional `Overlay` component, which the instance can expose for controls (`SeasonalHost` renders it).
 - **`configure` is pure and returns plain data,** so it can be tested without a browser (see `snowConfig` in `winter.test.js`).
-- **Don't run a second WebGL context beside the snow's.** If an effect needs WebGL alongside it, consider drawing it in the existing provider.
+- **Never hold a second seasonal WebGL context.** Seasonal effects hold at most one at a time. The rain draws with Canvas 2D if another seasonal effect's WebGL layer (`canvas[data-renderer="webgl"]`) is still on the page as it starts; since a fade now waits for what's leaving to be gone (section 7), that happens only if the leaving effect overruns the 6 s handover. If a new effect needs WebGL alongside the snow, consider drawing it in the existing provider.
 
 ## 13. Defining a regional calendar (`regions.js`)
 
@@ -646,10 +674,10 @@ The greeting, the Dynamic Island, Control Center and Settings show any experienc
 | Surface | From the experience's data | From each running effect (its part) |
 | --- | --- | --- |
 | Greeting (`Quote.jsx`) | today's `greeting`: the occasion's, else the base's | |
-| Dynamic Island (`SeasonalIsland.jsx`, `island.js`) | `island.title` and `island.icon`; today's named day; the countdown; "Preview" | `homeParts.js`: a line ('Snowing', 'Snowfall paused', 'Building a snowman') and buttons (Pause snowfall, Wave hello) |
+| Dynamic Island (`SeasonalIsland.jsx`, `island.js`) | `island.title` and `island.icon`; today's named day; the countdown; "Preview" | `homeParts.js`: a line ('Snowing', 'Snowfall paused', 'Building a snowman'; 'Raining' with 'Rain is falling' or 'Heavy rain is falling', 'Rain paused') and buttons (Pause snowfall, Wave hello; Pause rain or Resume rain) |
 | Control Center: the Seasons tile (`ControlTiles.jsx`) | the experience's name and icon | `homeParts.js`: a word for the tile ('Paused') |
-| Control Center: the Seasons module (`SeasonalControlView.jsx`) | its name, its line, its soundscape (Play) | `controlParts.js`: its controls (the snow's: how hard it snows, the wind, Pause) |
-| Settings → Seasons (`SeasonsPane.jsx`) | its card: switch, status, its `options`, its soundscape | `settingsParts.js`: its settings, for every registered effect (the snow's four cards) |
+| Control Center: the Seasons module (`SeasonalControlView.jsx`) | its name, its line, its soundscape (Play) | `controlParts.js`: its controls (the snow's: how hard it snows, the wind, Pause; the rain's: Rainfall (Drizzle, Light, Moderate, Heavy), the wind, Pause Rain) |
+| Settings → Seasons (`SeasonsPane.jsx`) | its card: switch, status, its `options`, its soundscape | `settingsParts.js`: its settings, for every registered effect (the snow's four cards; the rain's one) |
 
 - **The island** shows the experience on top that has `island` data (the occasion's, else the base's) while Seasons → Show in the Dynamic Island is on, no song plays and Atmosphere isn't on it. Its line is, in order: an effect's urgent line (paused, a snowman going up), the experience's own (its day, the days until its countdown day, "Preview"), an effect's ordinary line ('Snowing'), and otherwise "On until 26 December" or "On". It waits until what's on has loaded, so the line doesn't change a moment after it appears. Its buttons: the experience's controls (Control Center's module), the effects' own, and turning it off.
 - **An experience with no effects** still gets the island, the tile, the module and its Settings card, from its data alone. `island.test.js` checks this with one.
@@ -665,13 +693,14 @@ The greeting, the Dynamic Island, Control Center and Settings show any experienc
 | --- | --- |
 | Seasonal experiences | Automatic / Manual / Off; what's on now ("On now: Christmas, until 26 December, and Winter, until 28 February."; also a holiday on today that isn't shown, or a season the user's snow shows in place of); Manual's choice ("Showing Winter Wonderland, as you chose, with Christmas."; its hint says holidays still come on their days, and a holiday chosen comes with its season); Preview (one button per calendar experience: Christmas, Winter) and End Preview |
 | General (every experience and effect) | Region (Automatic, naming the region it found; the hint says what it went by, and with a region chosen, what Automatic would use); **Season**: the region's season now and until when ("Winter, until 28 February"), and the next ("Then Spring, from 1 March."); Animations, Interactions, Show in the Dynamic Island, Show in Control Center, Suggest soundscapes |
-| One card per experience (from the registry) | Calendar ones (Christmas, Winter): on or off, its status (Winter's gives its dates in the user's region, or says the region has no winter), its own settings from `options` (Lights on the Dock), Play its soundscape. Ones switched on by hand (Winter Wonderland): on or off (it shows in place of the season's own), its own settings |
-| One section per registered effect that has settings (`settingsParts.js`) | The snow's: **Snow** (while something on has snow, "For Winter and Winter Wonderland." and what each control does; otherwise "Nothing that's on now has snow. These are for …, and take effect the next time one of them is on." and no descriptions of snow that isn't there), Snowfall, Wind, Snow settling, Depth of field, Close flakes in front, Pause; **Where Snow Settles**; **Playing in the Snow**; **Your Snow Scene** (Remove Snowman, Clear Snow, Reset) |
+| One card per experience (from the registry) | Calendar ones (Christmas, Winter, Monsoon): on or off, its status (a season's gives its dates in the user's region, both of them where the region has the season twice a year, as the equatorial monsoons and East Africa's rains; or says the region has none), its own settings from `options` (Lights on the Dock), Play its soundscape. Ones switched on by hand (Winter Wonderland): on or off (it shows in place of the season's own), its own settings |
+| One section per registered effect that has settings (`settingsParts.js`) | The snow's: **Snow** (while something on has snow, "For Winter and Winter Wonderland." and what each control does; otherwise "Nothing that's on now has snow. These are for …, and take effect the next time one of them is on." and no descriptions of snow that isn't there), Snowfall, Wind, Snow settling, Depth of field, Close flakes in front, Pause; **Where Snow Settles**; **Playing in the Snow**; **Your Snow Scene** (Remove Snowman, Clear Snow, Reset). The rain's: **Rain** (the same rule for its description; while it falls, what it draws with and why when it isn't WebGL, the quality now, and whether it holds still), Rainfall (Drizzle, Light, Moderate, Heavy), Wind, Overcast sky, Drops on the glass, Distant lightning (off by default), Pause rain |
 | Performance | Quality: Automatic, Low, Balanced, High, Ultra, for every effect; what the frame budget is doing now (each running effect's level, the last change and why) |
 
 **Why the cards are arranged this way:**
 
 - **Global settings first, then each experience, then each effect.** A setting that applies to everything is in General; a setting of one experience is on its card; a setting of one effect is in that effect's section, which comes from its registration.
+- **The rain's settings are kept in `rain_settings`** (mirror `iweb:rain`), a stored pref like the snow's, and are in backups. Pausing the rain is one of them, so it stays paused across reloads.
 - **The snow's controls are shared, not Christmas's own.** The spec's Christmas controls (intensity, accumulation, interactive snow, the snowman, wind, reset) are the snow's. The snow is one effect, brought by Winter and Winter Wonderland and dressed by Christmas, so its controls appear once. They're the same settings as before (`winter_settings`), so nothing the user set changes.
 - **Every control works.** No card exists for a season that isn't built.
 
@@ -750,10 +779,45 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 - **The south's December no longer loads snow.**
 - **No long tasks or page errors** in any run. The full table is in `PHASE_01_1_IMPLEMENTATION_REPORT.md`.
 
+### Phase 01.2 (Monsoon), against Phase 01.1
+
+**Conditions:** the same machine and settings as above, on 26 December, with the real date and clock. The production builds were this phase and Phase 01.1, served locally. Each case: a load, a reload, a 15 s settle, then a 20 s passive window, a 5 s frame probe and a 5 s trace. The nine cases were interleaved, with the order rotated each round. Monsoon was measured in the Southern Tropics (its wet season), with Christmas off; Winter in the north, with Christmas off. "Widgets" puts five widgets on the desktop as glass cards, instead of two. Figures are % of one core: the median [range] of rounds 1–4, so n = 4 for every case. Round 0 was excluded for every case, because a large file search of mine overlapped four of its runs.
+
+| Case | Main thread % | Renderer CPU % | GPU process % | GPU 3D % | Compositor frames/s |
+| --- | --- | --- | --- | --- | --- |
+| Off: Phase 01.1 / this phase | 3.12 / 3.19 | 7.1 / 7.4 | 3.1 / 3.3 | 0 / 0 | – |
+| Winter: Phase 01.1 / this phase | 5.37 [3.23–6.09] / 5.19 [4.73–5.70] | 12.0 / 11.5 | 20.3 [10.9–21.1] / 19.2 [17.5–22.7] | 11.5 / 11.5 | 25.1 / 25.0 |
+| Christmas with Winter: Phase 01.1 / this phase | 6.42 [3.86–6.80] / 5.46 [5.02–6.36] | 14.0 / 12.2 | 22.4 [12.9–25.2] / 20.5 [17.2–21.9] | 11.8 / 11.7 | 25.1 / 25.3 |
+| Monsoon (WebGL, High, 1920 × 906) | 4.70 [4.36–5.09] | 11.8 | 17.1 [15.7–17.6] | 10.8 | 30.2 (the rain drew 30.0) |
+| Monsoon with widgets | 4.83 [3.94–5.25] | 12.5 | 21.0 [16.9–22.1] | 12.5 | 30.1 (30.0) |
+| Winter with widgets (for reference) | 5.82 [5.10–6.35] | 12.4 | 26.1 [24.1–27.6] | 12.9 | 25.0 |
+
+Differences within the same round (rounds 1–4), in points:
+
+| Comparison | Main thread | GPU process |
+| --- | --- | --- |
+| Off, this phase − Phase 01.1 | −0.87, −0.04, −0.15, +0.28 | −0.59, +0.30, −0.28, 0.00 |
+| Winter, this phase − Phase 01.1 | +1.50, −0.57, −0.39, +0.21 | +6.55, −3.23, −0.58, +3.17 |
+| Christmas with Winter, this phase − Phase 01.1 | +1.23, −0.79, −0.44, −1.20 | +4.38, −2.02, −1.02, −4.03 |
+| Monsoon − Winter (this phase) | −0.22, −0.39, −0.61, −0.74 | −1.81, −0.82, −2.85, −5.53 |
+| Monsoon with widgets − Winter with widgets | −2.03, −0.42, −1.32, −0.48 | −8.55, −2.03, −5.77, −6.65 |
+
+- **Monsoon costs less than Winter's snow:** less main thread and GPU process time in every round, with and without the widgets. Its GPU 3D time is about the same (10.8% against 11.5%). Its renderer CPU is about the same or a little more, as the page is composited 30 times a second against the snow's 25.
+- **No change to Off, Winter or Christmas with Winter was measured.** Their differences from Phase 01.1 change sign from round to round, and the medians are within each case's spread.
+- **The widgets** add about 1.5 points of GPU 3D time to either season.
+- **In every run:** no long tasks and no page errors. Automatic stayed at High throughout, for the rain and the snow alike. With Monsoon: one rain canvas (WebGL, High), no snow. With Winter: the snow's three canvases, no rain.
+- **The machine drifted during the run.** Off itself rose from 2.0% to 3.6% main thread over the half hour, with a step at about 12:40. In round 4 every case from Winter on ran at about 92 frames a second, not 100, and one Phase 01.1 Christmas with Winter run had a 507 ms frame. That fits the snow’s known stall (Frames, above), but it wasn’t investigated. Because of the drift, the differences within a round are the better comparison.
+
+**Bundle:** the main chunk grew by 4.4 kB (1.3 kB gzip -9). The rain's lazy chunk is 30.0 kB (11.6 kB gzip), with 0.15 kB of CSS, fetched only while something that's on asks for rain. The snow's chunk is 5 bytes smaller, all in the minified names of what it imports.
+
+**The renderer:** chosen by a separate measurement before it was built, of a standalone page with four frosted widgets and one full-screen canvas at 30 frames a second. For the same full scene, WebGL took 18.5% GPU process time against Canvas 2D's 37.2%, and 0.07 ms of JavaScript per frame against 0.16 ms. WebGL's cost stayed flat from 300 to 3000 drops, while Canvas 2D's grew with the drops. The full table is in `PHASE_01_2_IMPLEMENTATION_REPORT.md`.
+
+**Allocation**, measured in Node only: the rain's engine on the Canvas 2D path, with a stand-in context that draws nothing, at High. After 30,000 warm-up frames and two collections, the heap grew by 283 bytes per frame over 5,000 frames, about 8.5 kB a second at 30 frames a second. The rain's code makes no objects or arrays per frame; what's left wasn't traced to its source. Not measured in the browser or on the WebGL path.
+
 
 ## Testing
 
-**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter`:** 17 files, 289 tests, with no browser:
+**`npx vitest run src/libs/seasonal src/components/seasonal src/libs/winter src/libs/rain src/components/rain`:** 24 files, 434 tests, with no browser:
 
 | File | Covers |
 | --- | --- |
@@ -763,7 +827,7 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 | `registry.test.js` (18) | validation errors listed together; code and unknown fields refused; defaults; named days, the island and options checked against the schedule; duplicates; effect providers, one per effect, and what they need from the budget; `plan` skipping unknown effects |
 | `resolver.test.js` (28) | nothing on; Christmas over Winter in the north and India, without snow in the south and the tropics; Winter carrying on after Christmas; Winter Wonderland in Winter's place; overlapping experiences and priority; `replace`; each experience off on its own; turned off for this occurrence (a winter across the new year); Manual: a season standing in for today's with holidays over it, a holiday over its own day's season, the automatic state untouched; Off; previews; what's next in each hemisphere; Winter in each region, across the new year, on 29 February, never in the tropics, its phases, following a region change; the extensibility fixtures (Autumn by each region's autumn, India's post-monsoon included; Halloween over Autumn; a festival of lights on a movable rule in India) |
 | `composition.test.js` (14) | with experiences made up for it: countdowns and greetings across the new year and in a leap year; the user's midnight; a movable festival's countdown across the new year; a base and an occasion together; overlapping occasions; options reaching the module; services; `html[data-season]` through arrival, leaving, a failure and stop; Reduce Motion |
-| `units.test.js` (12) | first start; leaving; asked again while leaving; dropped while waiting or loading; a failed load or start; pause and resume; dispose; one instance only |
+| `units.test.js` (18) | first start; leaving; asked again while leaving; dropped while waiting or loading; a failed load or start; pause and resume; dispose; one instance only; the fade's handover: an arriving unit waits until the leaving ones are gone (one from an earlier change too), at most 6 s, wanted again or dropped while waiting, never for one that was never on the page |
 | `budget.test.js` (10) | one effect: the snow's own manager, frame for frame, over 12,000 frame times; several: the costliest steps down first, and says so; an idle effect never lowered for another's frames; a chosen quality never lowered; the ceiling; each effect's frame rates; leaving |
 | `frames.test.js` (11) | one browser frame for every effect; withdrawing the request; a failing callback; each effect's cost; an idle effect costing nothing; followers: only in drawn frames and no more often than asked, no frames of their own while the snow draws, a frame of their own with no snow or a stalled one, withdrawn, failing |
 | `clock.test.js` (4) | the midnight check, a time zone change, the tab shown again, stop |
@@ -771,9 +835,15 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 | `engine.test.js` (28) | nothing loaded before start, and only one daily timer on an ordinary day; the season and the next in the state; Christmas Eve (lights first, then the snow); day-by-day updates without restarts; Winter arriving at midnight on 1 December (one unit) and leaving on 1 March; Christmas arriving over the falling snow and leaving it falling, the snow never restarted; a region change taking the snow away and back, the lights staying up; a winter beginning in a hidden tab; Winter turned off on its own; the snow failing to load, the lights carrying on; Christmas over Winter Wonderland (one snow); Manual, in December and in July, and back to Automatic; preview in July; turning off mid-Christmas; many quick on/offs leaving one of each, or none; dismiss and restore; the snow following its settings; a hidden tab; transition types; a failed module; stop giving everything back; the region, chosen or detected |
 | `homepage.test.js` (9) | iWeb's own engine: what's registered (Christmas with no snow of its own), the greeting, the island's data (Winter's after Christmas, nothing in the south's summer), which effects are running and who uses them, where a calendar experience stands (Winter's dates by region), and Settings' words: what's on, what Manual and a preview show, the season and the next |
 | `lights.test.js` (8) | the Dock lights' twinkle: one paused animation per lit bulb (0.38 to 1, no inline style), about 8 times a second in the snow's drawn frames, every 100 ms with no snow; resting when still, aside, hidden, going out and disposed; still where Web Animations aren't there |
-| `island.test.js` (11) | the island for an experience with no effects; its named day; waiting while loading; Winter's after Christmas; Christmas in the south's summer, with no snow; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon |
+| `island.test.js` (13) | the island for an experience with no effects; its named day; waiting while loading; Winter's after Christmas; Christmas in the south's summer, with no snow; an effect's urgent and ordinary lines; a preview; nothing without island data; the words; a glyph for every icon; Monsoon's, with the rain's line and button |
 | `engineStart.test.js` (1) | a snow start that fails part-way gives back its seat in the frame budget and its canvases |
 | `winter.test.js` (52) | the snow's own: its config, physics, quality profiles and prefs ([WINTER.md](WINTER.md)) |
+| `monsoon.test.js` (39) | Monsoon's definition and the rain's registration; its calendar in every region (India's June–September baseline, both tropics, both equatorial monsoons with the inter-monsoon months off, East Africa's two rains, never in the hemispheres), first and last days, phases; Manual and Christmas over it; the engine with a stand-in rain: arriving at midnight, settling in day by day, leaving, region changes both ways (the snow out before the rain comes, by the log's order), a leaving effect that finishes late, Monsoon off mid-change, a failed load, a hidden tab, settings followed live; Settings' words, with both windows a year where a region has two |
+| `rain.test.js` (33) | the rain as an effect (its four effects, its config, lighter while settling in, the switches, holding still); its settings; the quality profiles (four levels per renderer, lighter for Canvas 2D, Automatic's start, the pixel ratio, drop counts within its arrays); the drops (three depths in their shares, thinning without vanishing mid-air, near ones longer, the wind's slant, starting upwind, no repeats, a still frame, a resize, arrays that never grow); the weather (a slant within the wind's, gentle turns through calm, spells and lulls, lightning faint, at most two pulses and half a minute apart, forgotten when switched off); the drops on the glass (only near the edges, a cap, running down with trails, forming and drying gently) |
+| `engine.test.js`, rain (46) | the rain's engine: its canvas and status, arriving and leaving, 30 frames a second at 60–144 Hz, quality and pixel ratio, holding still for each reason, a hidden tab, suspend, pause and resume, lightning (faint, ending when it holds still), the switches, no resize per frame, a new level drawn at once, redraws after a resize or a lost context, a fade carried across a canvas swap, failed starts, Automatic only for really slow frames, the clouds turning slowly, what it says it draws with and why, nothing to draw with |
+| `webgl.test.js` (11) | the WebGL renderer, on a stand-in context: packing the drops and the glass, only where instancing is, a light context, three passes, drawing only what the scene has, faint lightning, no resize or allocation per frame, a lost context, giving everything back |
+| `draw.test.js` (3) | the Canvas 2D renderer: faint lightning, drawing only what the scene has, no resize per frame |
+| `rainEffect.test.js` (2), `rainHome.test.js` (3) | the provider's lifecycle; the island's line and Pause button in each state |
 
 **In the browser** (Playwright on Chrome with the real GPU, at 1536 × 725 and 125%; not in the repo). These were checked:
 
@@ -781,4 +851,5 @@ Nothing seasonal loads unless something is on: the lazy chunks (`snowEffect`, th
 - Winter Wonderland in July; snowfall paused; the island turned off; Seasonal experiences off; Lights on the Dock set to Warm White, Off and Colourful from Settings.
 - Every date from the 14th to the 27th, and a year later; three time zones at one instant; midnight on the 26th, on a running clock; a preview in July; the snowman kept across a reload and after Christmas; themes untouched.
 - Phase 01.1, on 25 December in a dev server, driving the app's own modules (16 checks, all passed): Winter with Christmas in the north (one snow unit, the lights, `data-season="winter christmas"`, the Fireside offer); the region changed live to the south (the snow gone, the same light string still up) and back (the same number of snow canvases); twelve quick region changes (one snow, the same lights); Winter turned off and on; Manual Winter Wonderland with Christmas over it, and back to Automatic; a preview of Winter; a hidden tab drawing no seasonal frames, then resuming; Off giving everything back; starting in the south (the snow's code never fetched); starting with Off (nothing seasonal fetched or drawn); the snow's chunk failing to load (the homepage and the lights carry on). No page errors.
+- Phase 01.2, in a dev server with the real GPU, driving the app's own modules, other dates by a shim of `Date` only (40 checks, all passed in one run): Monsoon by Manual in the north (the rain in Winter's place, Christmas over it, WebGL, 29.9 drawn frames a second on a 100 Hz display, in the shared frame as `rain`); back to Automatic; a preview and its end; twelve quick region changes (one rain, no snow, never both on the page by a mutation observer, and the rain still on WebGL); the rainfall setting live (heavy 696 drops, drizzle 178); paused (no frames, still paused after a reload), resumed; a hidden tab and Reduce Motion (no frames, then moving again); 10 quick toggles and 4 full cycles (one rain canvas; heap +124 KB, DOM nodes as they were); Monsoon off and Off giving everything back; the Southern Tropics today (Monsoon with Christmas, the snow never fetched, the Fireside offer unchanged); India on 15 July (the island's line, Control Center's Rain section, Heavy chosen there kept, Pause shown on the island, Settings' "Drawing with WebGL"); a real context loss (Canvas 2D on, and Settings says the GPU dropped WebGL); the rain's chunk failing to load (Christmas carries on); Off from the start (nothing fetched); the equatorial card listing both monsoons; five regional dates in 2027. No page errors. A stress probe of rapid base changes (7 plans, a mutation observer and a per-frame poll): no frame with both canvases.
 - The benchmarks: see Performance, measured, above.
