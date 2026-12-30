@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { Howl, Howler } from 'howler';
 import { directoryOpen } from 'browser-fs-access';
 import GlassSurface from './glass/GlassSurface';
@@ -15,11 +15,25 @@ import AtmosphereGlyph from './ambience/AtmosphereGlyph';
 import { getAmbience, openAtmosphere, openFrontier, useAmbience } from '../libs/ambience/store.js';
 import { environmentById } from '../libs/ambience/environments/index.js';
 import { publishPlayer, registerPlayerController } from '../libs/music/playerStore';
+import { EMPTY_QUEUE, createQueue, currentId, followLibrary, nextInQueue, playLast, playNext, previousInQueue, restoreQueue, setQueueShuffle } from '../libs/music/queue';
+import { createTrackPlayer, openFile } from '../libs/music/trackPlayer';
+import { savedTracks } from '../libs/music/sources/normaliseTrack';
 import { parseSearchIntent } from '../libs/intentParser';
 import { showAlert, showConfirm } from '../libs/dialogs/dialogs';
 import { notify } from '../libs/notifications/notifications';
 
 import { IWEB_LOGO } from '../libs/theme/brand';
+
+import TrackSource from './music/TrackSource';
+import '../styles/music-online.css';
+
+// Online music (libs/music/sources) loads when it's first used, not with the desktop.
+const OnlineSearch = lazy(() => import('./music/OnlineSearch'));
+const OnlineSettings = lazy(() => import('./music/OnlineSettings'));
+const openTrack = (track, options) => (track.source
+  ? import('../libs/music/sources/sourceManager').then((m) => m.openStream(track, options))
+  : openFile(track));
+
 // Supported formats
 const SUPPORTED_FORMATS = ['mp3', 'ogg', 'wav', 'm4a', 'aac', 'flac', 'alac', 'aiff', 'opus'];
 const defaultArtwork = IWEB_LOGO;
@@ -30,6 +44,28 @@ const TRACKS_KEY = 'tracks-list';
 const FAVORITES_KEY = 'favorites-list';
 const PLAYLISTS_KEY = 'playlists-data';
 const LAST_PLAYED_KEY = 'last-played-state';
+const ONLINE_KEY = 'online-tracks'; // songs from online sources that something here refers to
+const QUEUE_KEY = 'last-queue';
+const SAVE_POSITION_MS = 10000;
+const MAX_SAVED_QUEUE = 1000;
+const MAX_SKIPS = 3; // songs in a row that may fail before the queue stops
+
+const PLAYBACK_ERRORS = {
+  missing: 'The file isn’t in your music folder. Rescan your library to update it.',
+  load: 'The file may have moved or changed, or this browser can’t play its format.',
+  blocked: 'The browser didn’t let it start. Press Play to try again.',
+};
+const STREAM_ERRORS = {
+  offline: 'You’re offline. Press Play when you’re connected again.',
+  gone: 'It’s no longer available from its source.',
+  unavailable: 'Its source doesn’t offer it for playing here.',
+  busy: 'Its source is busy. Try again in a minute.',
+  blocked: PLAYBACK_ERRORS.blocked,
+};
+const STREAM_ERROR = 'The stream couldn’t be reached. Check your connection, or try again later.';
+const isPreview = (track) => track?.playback === 'preview';
+const withArtwork = (track) => (track.artwork ? track : { ...track, artwork: defaultArtwork });
+const idsOf = (tracks) => tracks.map((t) => t.id);
 
 // Reading tags and artwork (music-metadata and its stream polyfills, ~280 KiB) loads the first
 // time a folder is scanned, not with the desktop.
@@ -43,6 +79,20 @@ function setMasterVolume(value) {
   masterVolume = value;
   if (Howler.ctx) Howler.volume(value);
 }
+
+// Streams are HTML5 audio, outside Howler's AudioContext, so each is sent to the chosen output.
+let outputId = '';
+const routeStream = (howl) => Promise.all((howl._sounds ?? []).map((s) => s._node?.setSinkId?.(outputId)));
+// How much of a stream has loaded (seconds, in all its parts).
+const loadedOf = (howl) => {
+  const ranges = howl?._sounds?.[0]?._node?.buffered;
+  let total = 0;
+  for (let i = 0; i < (ranges?.length ?? 0); i += 1) total += ranges.end(i) - ranges.start(i);
+  return total;
+};
+// Streams start once there's something to play. Howler's default waits until the browser expects
+// to reach the end without a pause, which on a slow connection can take most of the song.
+Howler._canPlayEvent = 'canplay';
 
 function isSupportedAudio(filename) {
   const ext = filename.split('.').pop().toLowerCase();
@@ -68,6 +118,10 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const [library, setLibrary] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [playlists, setPlaylists] = useState({});
+  // Songs from online sources met so far, by ID. Handlers read the ref: it's current at once.
+  const [online, setOnline] = useState({});
+  const onlineRef = useRef(online);
+  const [restored, setRestored] = useState(false);
   const [activeView, setActiveView] = useState('home'); // 'home', 'search', 'playlist'
   const [currentPlaylistId, setCurrentPlaylistId] = useState('all'); // 'all', 'favorites', custom playlist name
   
@@ -82,6 +136,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   // Playback State
   const [currentTrack, setCurrentTrack] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isWaiting, setIsWaiting] = useState(false); // a stream is loading
   const [duration, setDuration] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [volume, setVolume] = useState(80);
@@ -95,6 +150,9 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const [displayLyrics, setDisplayLyrics] = useState(false);
 
   // Search
+  const [searchScope, setSearchScope] = useState('library'); // 'library', 'online'
+  const [sourcesOff, setSourcesOff] = useState([]); // online sources turned off
+  const onlineSearchRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState([]);
   const [focusedSuggestionIndex, setFocusedSuggestionIndex] = useState(-1);
@@ -130,15 +188,28 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const [isDragging, setIsDragging] = useState(false);
 
   // --- Refs for continuous playback and objects ---
-  const soundRef = useRef(null);
-  const playlistRef = useRef([]);
-  const currentIndexRef = useRef(-1);
-  const progressIntervalRef = useRef(null);
+  // Howler plays the songs (one Howl at a time); trackPlayer looks after each one's life.
+  const [player] = useState(() => createTrackPlayer({
+    createSound: (options) => {
+      // The first sound starts Howler's AudioContext: give it the master volume set so far.
+      if (!Howler.ctx && masterVolume !== null) Howler.volume(masterVolume);
+      const howl = new Howl(options);
+      if (options.html5 && outputId) routeStream(howl).catch(() => {});
+      return howl;
+    },
+    openSource: openTrack,
+    loadedOf,
+  }));
+  // What plays next (libs/music/queue.js): set by starting something, not by browsing.
+  const queueRef = useRef(EMPTY_QUEUE);
+  const failuresRef = useRef(0);
+  const lastSaveRef = useRef(0);
+  const tickRef = useRef(null);
 
-  // Sync state reference to playlistRef
+  // The library changed (a rescan, another folder): the queue follows, keeping its place.
   useEffect(() => {
-    playlistRef.current = getPlaylistTracks(currentPlaylistId);
-  }, [currentPlaylistId, library, favorites, playlists]);
+    queueRef.current = followLibrary(queueRef.current, idsOf(library), { online: Object.keys(onlineRef.current) });
+  }, [library]);
 
   // Build search indexes when library updates (FlexSearch and Fuse load with the first library)
   useEffect(() => {
@@ -253,10 +324,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     setMasterVolume(volume / 100);
 
     return () => {
-      stopProgressTimer();
-      if (soundRef.current) {
-        soundRef.current.unload();
-      }
+      player.release();
     };
   }, []);
 
@@ -328,6 +396,8 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       const handleReq = store.get(HANDLE_KEY);
       const playbackReq = store.get(LAST_PLAYED_KEY);
       const settingsReq = store.get('music-settings');
+      const onlineReq = store.get(ONLINE_KEY);
+      const queueReq = store.get(QUEUE_KEY);
 
       // Create promises for parallel awaiting of onsuccess event triggers
       const tracksPromise = new Promise(r => tracksReq.onsuccess = () => r(tracksReq.result || []));
@@ -337,13 +407,17 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       const playbackPromise = new Promise(r => playbackReq.onsuccess = () => r(playbackReq.result || null));
       const settingsPromise = new Promise(r => settingsReq.onsuccess = () => r(settingsReq.result || null));
 
-      const [tracks, favs, pl, handle, playback, settings] = await Promise.all([
-        tracksPromise, favsPromise, plPromise, handlePromise, playbackPromise, settingsPromise
+      const onlinePromise = new Promise(r => onlineReq.onsuccess = () => r(savedTracks(onlineReq.result)));
+      const queuePromise = new Promise(r => queueReq.onsuccess = () => r(queueReq.result || null));
+
+      const [tracks, favs, pl, handle, playback, settings, onlineTracks, savedQueue] = await Promise.all([
+        tracksPromise, favsPromise, plPromise, handlePromise, playbackPromise, settingsPromise, onlinePromise, queuePromise
       ]);
 
       setFavorites(favs);
       setPlaylists(pl);
       setDirHandle(handle);
+      rememberOnline(onlineTracks);
 
       let autoReconnectEnabled = true;
 
@@ -362,6 +436,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
         }
         if (settings.enableHoverExpand !== undefined) setEnableHoverExpand(settings.enableHoverExpand);
         if (settings.displayLyrics !== undefined) setDisplayLyrics(settings.displayLyrics);
+        if (Array.isArray(settings.onlineSourcesOff)) setSourcesOff(settings.onlineSourcesOff);
       }
 
       const convertedTracks = tracks.map(t => {
@@ -396,11 +471,14 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       }
 
       // Restore last playback state
-      if (playback && convertedTracks.length > 0) {
+      if (playback && settings?.rememberPlayback !== false) {
         const lastIdx = convertedTracks.findIndex(t => t.id === playback.trackId);
-        if (lastIdx >= 0) {
-          currentIndexRef.current = lastIdx;
-          const track = convertedTracks[lastIdx];
+        const track = convertedTracks[lastIdx] ?? onlineRef.current[playback.trackId];
+        if (track) {
+          const shuffle = Boolean(settings?.isShuffle);
+          const queue = restoreQueue(savedQueue, [...idsOf(convertedTracks), ...Object.keys(onlineRef.current)]);
+          if (currentId(queue) === track.id) queueRef.current = setQueueShuffle(queue, shuffle);
+          else queueRef.current = lastIdx >= 0 ? createQueue(idsOf(convertedTracks), lastIdx, { shuffle, whole: true }) : createQueue([track.id], 0, { shuffle });
           setCurrentTrack(track);
           setElapsed(playback.seekTime);
           setDuration(track.duration);
@@ -409,6 +487,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     } catch (e) {
       console.error("Startup DB load failed:", e);
     }
+    setRestored(true);
   };
 
   const reconnectFiles = async (handle, currentLibrary) => {
@@ -567,7 +646,6 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       }
 
       setLibrary(newLibrary);
-      playlistRef.current = newLibrary;
       setCurrentPlaylistId('all');
 
       // Group by folders and generate playlists automatically
@@ -685,135 +763,185 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     }
   };
 
+  // --- Online songs ---
+  /** Keeps online songs' details, so the queue, playlists and favorites can refer to them. */
+  const rememberOnline = (tracks) => {
+    onlineRef.current = { ...onlineRef.current, ...Object.fromEntries(tracks.map((t) => [t.id, withArtwork(t)])) };
+    setOnline(onlineRef.current);
+  };
+
+  const findTrack = (id) => library.find((t) => t.id === id) ?? onlineRef.current[id];
+
+  // Saves the online songs something still refers to, and the queue (unless it's the whole
+  // library, which is rebuilt). Only names and IDs: streams are looked up again when played.
+  useEffect(() => {
+    if (!restored) return;
+    const queue = queueRef.current;
+    const kept = rememberPlayback && !queue.whole && queue.ids.length > 0 && queue.ids.length <= MAX_SAVED_QUEUE;
+    const used = new Set([...favorites, ...Object.values(playlists).flat(), ...(rememberPlayback ? [currentTrack?.id] : []), ...(kept ? queue.ids : [])]);
+    getDB().then((db) => {
+      const store = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME);
+      store.put(savedTracks(Object.values(online).filter((t) => used.has(t.id))), ONLINE_KEY);
+      if (kept) store.put(queue, QUEUE_KEY);
+      else store.delete(QUEUE_KEY);
+    }).catch((e) => console.error('Failed to save online songs:', e));
+  }, [restored, online, favorites, playlists, currentTrack, rememberPlayback]);
+
+  /** Plays online results from the one at `index`; those that can be played become the queue. */
+  const playOnline = (tracks, index) => {
+    const playable = tracks.filter((t) => t.playback === 'full');
+    rememberOnline(playable);
+    playTracks(playable, playable.indexOf(tracks[index]));
+  };
+
+  /** A preview plays by itself, and leaves the queue alone. */
+  const playPreview = (track, startAt = 0) => player.play(withArtwork(track), { startAt });
+
+  const addToQueue = (track, add) => {
+    if (track.source) rememberOnline([track]);
+    queueRef.current = add(queueRef.current, track.id);
+    setShowContextMenu(false);
+    notify({ app: 'music', title: add === playNext ? 'Playing next' : 'Added to the queue', body: track.title, key: 'music:queue' });
+  };
+
   // --- Playback Controls ---
-  const playTrack = async (index, playlistTracks = playlistRef.current) => {
-    if (playlistTracks.length === 0) return;
-    let idx = index;
-    if (idx < 0) idx = 0;
-    if (idx >= playlistTracks.length) idx = playlistTracks.length - 1;
-
-    const connected = await ensureFilesConnected();
-    if (!connected) return;
-
-    if (soundRef.current) {
-      soundRef.current.unload();
-    }
-
-    currentIndexRef.current = idx;
-    const track = playlistTracks[idx];
-    setCurrentTrack(track);
-
-    if (!track.file) {
-      console.warn("Track file not found.");
+  /** Makes `queue` the queue and plays its current song. `auto`: nobody clicked, a song ended. */
+  const playQueue = async (queue, { startAt = 0, auto = false } = {}) => {
+    const track = findTrack(currentId(queue));
+    if (!track) {
+      player.release(); // it has left the library
       return;
     }
+    const before = queueRef.current;
+    queueRef.current = queue;
+    const result = await player.play(track, { startAt, auto, prepare: track.source ? undefined : ensureFilesConnected });
+    // No access to the folder: nothing changed, so neither does the place in the queue.
+    if (result === 'refused' && queueRef.current === queue) queueRef.current = before;
+  };
 
-    const objectURL = URL.createObjectURL(track.file);
-    const ext = track.file.name.split('.').pop().toLowerCase();
+  /** Plays `tracks` from the one at `index`; they become the queue. */
+  const playTracks = (tracks, index, shuffle = isShuffle) => {
+    if (tracks.length > 0) playQueue(createQueue(idsOf(tracks), index, { shuffle, whole: tracks === library }));
+  };
 
-    // The first sound starts Howler's AudioContext: give it the master volume set so far.
-    if (!Howler.ctx && masterVolume !== null) Howler.volume(masterVolume);
-    const newSound = new Howl({
-      src: [objectURL],
-      format: [ext],
-      html5: false,
-      volume: 0, // Fade-in
-      onload: () => {
-        setDuration(newSound.duration());
-      },
-      onplay: () => {
-        setIsPlaying(true);
-        startProgressTimer();
-        newSound.fade(newSound.volume(), isMuted ? 0 : volume / 100, 600);
-      },
-      onpause: () => {
-        setIsPlaying(false);
-        stopProgressTimer();
-      },
-      onstop: () => {
-        setIsPlaying(false);
-        stopProgressTimer();
-      },
-      onend: () => {
-        handleTrackEnd();
-      }
-    });
+  // The end of the queue: back to its first song, stopped.
+  const finishQueue = (queue) => {
+    player.release();
+    queueRef.current = queue;
+    const first = findTrack(currentId(queue));
+    if (!first) return;
+    setCurrentTrack(first);
+    setElapsed(0);
+    setDuration(first.duration || 0);
+    savePlaybackState(first.id, 0);
+  };
 
-    soundRef.current = newSound;
-    newSound.play();
+  const advance = (auto) => {
+    const from = queueRef.current.ids.length ? queueRef.current : createQueue(idsOf(library), -1, { shuffle: isShuffle, whole: true });
+    const { queue, ended } = nextInQueue(from, { repeatAll: isRepeat === 'all' });
+    if (ended) finishQueue(queue);
+    else playQueue(queue, { auto });
   };
 
   const handlePlayPause = () => {
-    const sound = soundRef.current;
-    if (sound) {
-      if (sound.playing()) {
-        const currentVol = sound.volume();
-        sound.fade(currentVol, 0, 300);
-        sound.once('fade', () => {
-          if (sound.volume() === 0) {
-            sound.pause();
-          }
-        });
-        
-        // Save state on pause
-        savePlaybackState(currentTrack.id, sound.seek() || 0);
-      } else {
-        sound.off('fade');
-        sound.play();
-      }
-    } else if (playlistRef.current.length > 0) {
-      const idx = currentIndexRef.current >= 0 ? currentIndexRef.current : 0;
-      playTrack(idx);
+    if (player.toggle() !== 'idle') return;
+    // Nothing loaded: the song on show, from where it was left.
+    const at = currentId(queueRef.current);
+    if (isPreview(currentTrack)) {
+      playPreview(currentTrack, elapsed);
+      return;
     }
+    if (at === null) {
+      if (queueRef.current.ids.length) advance(false);
+      else playTracks(library, 0);
+      return;
+    }
+    const resumable = at === currentTrack?.id && !(duration > 0 && elapsed > duration - 2);
+    playQueue(queueRef.current, { startAt: resumable ? elapsed : 0 });
   };
 
-  const handleNext = () => {
-    const list = playlistRef.current;
-    if (list.length === 0) return;
-
-    if (isShuffle) {
-      const rand = Math.floor(Math.random() * list.length);
-      playTrack(rand);
-    } else {
-      let nextIdx = currentIndexRef.current + 1;
-      if (nextIdx >= list.length) {
-        nextIdx = isRepeat === 'all' ? 0 : list.length - 1;
-      }
-      playTrack(nextIdx);
-    }
-  };
+  const handleNext = () => advance(false);
 
   const handlePrev = () => {
-    const list = playlistRef.current;
-    if (list.length === 0) return;
-
-    let prevIdx = currentIndexRef.current - 1;
-    if (prevIdx < 0) {
-      prevIdx = isRepeat === 'all' ? list.length - 1 : 0;
-    }
-    playTrack(prevIdx);
-  };
-
-  const handleTrackEnd = () => {
-    if (isRepeat === 'one') {
-      playTrack(currentIndexRef.current);
-    } else {
-      handleNext();
-    }
+    if (queueRef.current.ids.length) playQueue(previousInQueue(queueRef.current, { repeatAll: isRepeat === 'all' }));
+    else playTracks(library, 0);
   };
 
   const handleSeek = (pct) => {
-    const sound = soundRef.current;
-    if (sound && sound.state() === 'loaded') {
-      const target = sound.duration() * pct;
-      sound.seek(target);
-      setElapsed(target);
-      savePlaybackState(currentTrack.id, target);
+    if (!currentTrack) return;
+    const target = (player.duration() || duration) * pct;
+    // Not loaded yet (after a reload): Play starts from here.
+    if (!player.seek(target) && player.status() !== 'idle') return;
+    setElapsed(target);
+    savePlaybackState(currentTrack.id, target);
+  };
+
+  const handlePlaybackError = ({ track, reason, auto }) => {
+    failuresRef.current += 1;
+    const offline = Boolean(track.source) && navigator.onLine === false;
+    const body = track.source ? STREAM_ERRORS[offline ? 'offline' : reason] ?? STREAM_ERROR : PLAYBACK_ERRORS[reason];
+    // One notification, replaced each time, however many songs fail.
+    const report = (title) => notify({ app: 'music', title, body, key: 'music:playback' });
+    if (auto && reason !== 'blocked' && !offline && failuresRef.current < MAX_SKIPS) {
+      report(`Skipped “${track.title}”`);
+      advance(true);
+    } else {
+      report(`Can’t play “${track.title}”`);
+      failuresRef.current = 0;
     }
   };
 
+  // The player always calls this render's handlers, so shuffle, repeat and the current song are
+  // the ones in force when a song ends, not when it started.
+  useEffect(() => {
+    player.setHandlers({
+      onStart: (track, startAt) => {
+        setCurrentTrack(track);
+        setElapsed(startAt);
+        setDuration(isPreview(track) ? 0 : track.duration || 0); // a preview's length isn't the song's
+        lastSaveRef.current = Date.now();
+        savePlaybackState(track.id, startAt);
+      },
+      onLoad: (seconds) => Number.isFinite(seconds) && setDuration(seconds),
+      onWaiting: setIsWaiting,
+      onPlaying: () => {
+        failuresRef.current = 0;
+        setIsPlaying(true);
+      },
+      onPaused: (at) => {
+        setIsPlaying(false);
+        if (at > 0 && currentTrack) savePlaybackState(currentTrack.id, at);
+      },
+      onEnd: () => {
+        if (isPreview(currentTrack)) {
+          player.release();
+          setElapsed(0);
+        } else if (isRepeat === 'one') playQueue(queueRef.current, { auto: true });
+        else advance(true);
+      },
+      onError: handlePlaybackError,
+    });
+    tickRef.current = () => {
+      if (player.status() !== 'playing' || isDragging) return;
+      const at = player.position();
+      setElapsed(at);
+      const now = Date.now();
+      if (currentTrack && now - lastSaveRef.current >= SAVE_POSITION_MS) {
+        lastSaveRef.current = now;
+        savePlaybackState(currentTrack.id, at);
+      }
+    };
+  });
+
+  // Progress, while a song plays.
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const timer = setInterval(() => tickRef.current(), 250);
+    return () => clearInterval(timer);
+  }, [isPlaying]);
+
   const savePlaybackState = async (trackId, seekTime) => {
-    if (!rememberPlayback) return;
+    if (!rememberPlayback || !findTrack(trackId)) return; // (a preview isn't remembered)
     try {
       const db = await getDB();
       const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -823,38 +951,9 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     }
   };
 
-  const startProgressTimer = () => {
-    stopProgressTimer();
-    let lastSave = Date.now();
-    progressIntervalRef.current = setInterval(() => {
-      const sound = soundRef.current;
-      if (sound && sound.playing() && !isDragging) {
-        const seek = sound.seek() || 0;
-        setElapsed(seek);
-        
-        // Save state every 10 seconds during playback
-        const now = Date.now();
-        if (now - lastSave >= 10000) {
-          savePlaybackState(currentTrack.id, seek);
-          lastSave = now;
-        }
-      }
-    }, 250);
-  };
-
-  const stopProgressTimer = () => {
-    if (progressIntervalRef.current) {
-      clearInterval(progressIntervalRef.current);
-      progressIntervalRef.current = null;
-    }
-  };
-
   const handleUpdateSetting = async (key, val) => {
     if (key === 'volume') {
       setVolume(val);
-      if (soundRef.current) {
-        soundRef.current.volume(isMuted ? 0 : val / 100);
-      }
       setMasterVolume(isMuted ? 0 : val / 100);
     } else if (key === 'outputDevice') {
       setOutputDevice(val);
@@ -869,6 +968,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       }
     } else if (key === 'isShuffle') {
       setIsShuffle(val);
+      queueRef.current = setQueueShuffle(queueRef.current, val);
     } else if (key === 'isRepeat') {
       setIsRepeat(val);
     } else if (key === 'silentAutoReconnect') {
@@ -877,6 +977,8 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       setEnableHoverExpand(val);
     } else if (key === 'displayLyrics') {
       setDisplayLyrics(val);
+    } else if (key === 'onlineSourcesOff') {
+      setSourcesOff(val);
     }
 
     try {
@@ -896,11 +998,10 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
 
   const handleClearLibrary = async () => {
     if (await showConfirm({ title: 'Clear your music library?', message: 'Every song and playlist is removed from iWeb. The files in your folder stay.', confirmLabel: 'Clear', destructive: true })) {
-      if (soundRef.current) {
-        soundRef.current.stop();
-        soundRef.current.unload();
-        soundRef.current = null;
-      }
+      player.release();
+      queueRef.current = EMPTY_QUEUE;
+      onlineRef.current = {};
+      setOnline({});
       setLibrary([]);
       setFavorites([]);
       setPlaylists({});
@@ -930,11 +1031,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const handleToggleMute = () => {
     const nextMute = !isMuted;
     setIsMuted(nextMute);
-    const targetVol = nextMute ? 0 : volume / 100;
-    if (soundRef.current) {
-      soundRef.current.volume(targetVol);
-    }
-    setMasterVolume(targetVol);
+    setMasterVolume(nextMute ? 0 : volume / 100);
   };
 
   const checkAudioOutputDevice = async () => {
@@ -958,13 +1055,11 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     }
   };
 
+  // Library songs in the library's order, then online ones in the order they were added.
   const getPlaylistTracks = (playlistId) => {
     if (playlistId === 'all') return library;
-    if (playlistId === 'favorites') {
-      return library.filter(t => favorites.includes(t.id));
-    }
-    const ids = playlists[playlistId] || [];
-    return library.filter(t => ids.includes(t.id));
+    const ids = playlistId === 'favorites' ? favorites : playlists[playlistId] || [];
+    return [...library.filter(t => ids.includes(t.id)), ...ids.map(id => online[id]).filter(Boolean)];
   };
 
   // --- View Actions ---
@@ -1128,15 +1223,8 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     const list = getPlaylistTracks(currentPlaylistId);
     if (list.length === 0) return;
 
-    playlistRef.current = list;
     setIsShuffle(shuffle);
-
-    if (shuffle) {
-      const rand = Math.floor(Math.random() * list.length);
-      playTrack(rand, list);
-    } else {
-      playTrack(0, list);
-    }
+    playTracks(list, shuffle ? Math.floor(Math.random() * list.length) : 0, shuffle);
   };
 
   const showToastAlert = (message, submessage) => {
@@ -1221,7 +1309,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   const handleSearchChange = (e) => {
     const val = e.target.value;
     setSearchQuery(val);
-    generateSuggestions(val);
+    if (searchScope === 'library') generateSuggestions(val);
     
     if (!val.trim()) {
       setAiFilteredTracks(null);
@@ -1229,7 +1317,17 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     }
   };
 
+  const handleSearchScope = (scope) => {
+    setSearchScope(scope);
+    setSearchSuggestions([]);
+    setFocusedSuggestionIndex(-1);
+  };
+
   const handleSearchKeyDown = (e) => {
+    if (searchScope === 'online') {
+      if (e.key === 'Enter') onlineSearchRef.current?.submit();
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setFocusedSuggestionIndex(prev => 
@@ -1387,8 +1485,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
         setAiFilteredTracks(artistTracks);
         const displayName = matchedArtist.toLowerCase() === artist.toLowerCase() ? (artist.charAt(0).toUpperCase() + artist.slice(1)) : matchedArtist;
         showToastAlert(`Playing songs by ${displayName}`, `${artistTracks.length} tracks started.`);
-        playlistRef.current = artistTracks;
-        playTrack(0, artistTracks);
+        playTracks(artistTracks, 0);
       } else {
         showToastAlert(`No tracks by "${artist}"`, "Could not play artist.");
       }
@@ -1451,6 +1548,10 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     return results;
   };
 
+  // The song on show: the current one, or the library's first. There may be no library: online
+  // songs play without one.
+  const activeTrack = currentTrack || library[0] || null;
+
   // Dynamic Island toggles
   // Menu bar: File (playlists, library), View (back / forward), Controls (playback).
   useEffect(() => {
@@ -1467,9 +1568,9 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
         { label: 'Forward', disabled: historyIndex >= history.length - 1, onSelect: handleGoForward },
       ],
       Controls: [
-        { label: isPlaying ? 'Pause' : 'Play', disabled: library.length === 0, onSelect: handlePlayPause },
-        { label: 'Next', disabled: library.length === 0, onSelect: handleNext },
-        { label: 'Previous', disabled: library.length === 0, onSelect: handlePrev },
+        { label: isPlaying ? 'Pause' : 'Play', disabled: !activeTrack, onSelect: handlePlayPause },
+        { label: 'Next', disabled: !activeTrack, onSelect: handleNext },
+        { label: 'Previous', disabled: !activeTrack, onSelect: handlePrev },
         { type: 'separator' },
         { label: 'Shuffle', checked: isShuffle, onSelect: () => handleUpdateSetting('isShuffle', !isShuffle) },
         repeat('off', 'Repeat Off'),
@@ -1493,11 +1594,13 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
       setVolume: (val) => handleUpdateSetting('volume', val),
       toggleMute: handleToggleMute,
       open: () => setShowModal(true),
-      // Music plays through Web Audio: the whole context moves to the chosen output.
+      // Files play through Web Audio, so the whole context moves; a stream moves by itself.
       setOutput: async (deviceId) => {
         if (!Howler.ctx?.setSinkId) return false;
         try {
           await Howler.ctx.setSinkId(deviceId);
+          outputId = deviceId;
+          await Promise.all(Howler._howls.map(routeStream));
           publishPlayer({ outputId: deviceId });
           return true;
         } catch {
@@ -1505,9 +1608,9 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
         }
       },
     };
-    const track = currentTrack || library[0] || null;
+    const track = activeTrack;
     publishPlayer({
-      available: library.length > 0,
+      available: Boolean(track),
       track: track ? { title: track.title, artist: track.artist, artwork: track.artwork } : null,
       playing: isPlaying,
       volume,
@@ -1572,9 +1675,8 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
     return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>;
   };
 
-  const activeTrack = currentTrack || (library.length > 0 ? library[0] : null);
   // Atmosphere shares the island: it shows while it has a session, unless a song is playing.
-  const ambienceOnIsland = ambience.session && (!isPlaying || library.length === 0);
+  const ambienceOnIsland = ambience.session && !isPlaying;
   // What's on for the season (when it's asked for, and has something to show): while no song
   // plays and Atmosphere isn't on the island.
   const seasonalIsland = seasonalIslandOn && !ambienceOnIsland && !isPlaying ? islandModel(seasonalState, islandInfo(seasonalState), seasonalParts) : null;
@@ -1583,7 +1685,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
   return (
     <>
       {/* ── Apple-Style Dynamic Island Music Player ── */}
-      {(library.length > 0 || ambience.session || seasonalOnIsland) && (
+      {(activeTrack || ambience.session || seasonalOnIsland) && (
         <div
           className={`dynamic-island-container active`} 
           id="dynamic-island"
@@ -1896,7 +1998,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                           </svg>
                         </div>
                         <h3>Favorites</h3>
-                        <p>Songs you marked as favorite ({library.filter(t => favorites.includes(t.id)).length})</p>
+                        <p>Songs you marked as favorite ({getPlaylistTracks('favorites').length})</p>
                       </div>
                     </div>
                   </div>
@@ -1913,7 +2015,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                       <input 
                         type="text" 
                         id="music-search-field"
-                        placeholder="Search for songs, artists, or albums..."
+                        placeholder={searchScope === 'online' ? 'Search online for songs and artists...' : 'Search for songs, artists, or albums...'}
                         value={searchQuery}
                         onChange={handleSearchChange}
                         onKeyDown={handleSearchKeyDown}
@@ -1961,6 +2063,40 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                         </div>
                       )}
                     </div>
+                    <div className="music-scope" role="radiogroup" aria-label="Search in">
+                      {[['library', 'Library'], ['online', 'Online']].map(([scope, label]) => (
+                        <button key={scope} type="button" role="radio" aria-checked={searchScope === scope} className={searchScope === scope ? 'is-on' : ''} onClick={() => handleSearchScope(scope)}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {searchScope === 'online' && (
+                      <Suspense fallback={null}>
+                        <OnlineSearch
+                          ref={onlineSearchRef}
+                          query={searchQuery}
+                          active={libraryWindow.mounted}
+                          sourcesOff={sourcesOff}
+                          currentId={currentTrack?.id}
+                          isPlaying={isPlaying}
+                          isWaiting={isWaiting}
+                          favorites={favorites}
+                          onPlay={playOnline}
+                          onPreview={(track) => playPreview(track)}
+                          onToggle={handlePlayPause}
+                          onFavorite={(e, track) => {
+                            rememberOnline([track]);
+                            toggleFavoriteTrack(e, track.id);
+                          }}
+                          onMore={(e, track) => {
+                            rememberOnline([track]);
+                            showPlaylistContextMenu(e, track.id, null);
+                          }}
+                          formatTime={formatSecs}
+                        />
+                      </Suspense>
+                    )}
+                    {searchScope === 'library' && (
                     <div className="search-results-section">
                       {/* Matched Artist Highlight Card */}
                       {matchedArtistInfo && (
@@ -1996,7 +2132,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                               key={track.id} 
                               className={`track-row ${currentTrack && currentTrack.id === track.id ? 'active-track' : ''}`}
                               onClick={() => {
-                                playTrack(idxInLib, library);
+                                playTracks(library, idxInLib);
                               }}
                               style={{
                                 background: 'rgba(255,255,255,0.04)',
@@ -2047,6 +2183,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                         })}
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
 
@@ -2085,6 +2222,10 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                            Status: {statusText}
                          </p>
                       </div>
+
+                      <Suspense fallback={null}>
+                        <OnlineSettings off={sourcesOff} onChange={(off) => handleUpdateSetting('onlineSourcesOff', off)} />
+                      </Suspense>
 
                       {/* Section 2: Audio & Playback Options */}
                       <div className="settings-section" style={{ marginBottom: '24px' }}>
@@ -2263,20 +2404,19 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                           ) : (
                             getPlaylistTracks(currentPlaylistId).map((track, idx) => {
                               const isFav = favorites.includes(track.id);
-                              const idxInLib = library.findIndex(t => t.id === track.id);
                               const isActive = currentTrack && currentTrack.id === track.id;
                               return (
                                 <tr 
                                   key={track.id} 
                                   className={isActive ? 'active-row' : ''}
-                                  onClick={() => playTrack(idxInLib, library)}
+                                  onClick={() => playTracks(getPlaylistTracks(currentPlaylistId), idx)}
                                 >
                                   <td className="col-index">{idx + 1}</td>
                                   <td className="col-title">
                                     <img className="table-track-art" src={track.artwork} onError={(e) => e.target.src = defaultArtwork} alt="" />
                                     <div className="table-track-details">
                                       <span className="table-track-title">{track.title}</span>
-                                      <span className="table-track-artist">{track.artist}</span>
+                                      <span className="table-track-artist">{track.artist}{track.source && <TrackSource track={track} />}</span>
                                     </div>
                                   </td>
                                   <td className="col-album">{track.album}</td>
@@ -2319,7 +2459,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                   <img className="bottom-track-art" id="bottom-bar-art" src={activeTrack.artwork} onError={(e) => e.target.src = defaultArtwork} alt="" />
                   <div className="bottom-track-info">
                     <span className="bottom-track-title" id="bottom-bar-title">{activeTrack.title}</span>
-                    <span className="bottom-track-artist" id="bottom-bar-artist">{activeTrack.artist}</span>
+                    <span className="bottom-track-artist" id="bottom-bar-artist">{activeTrack.artist}{activeTrack.source && <TrackSource track={activeTrack} />}</span>
                   </div>
                 </>
               ) : (
@@ -2327,7 +2467,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                   <img className="bottom-track-art" id="bottom-bar-art" src={defaultArtwork} alt="" />
                   <div className="bottom-track-info">
                     <span className="bottom-track-title" id="bottom-bar-title">No Track Selected</span>
-                    <span className="bottom-track-artist" id="bottom-bar-artist">Select a folder to start</span>
+                    <span className="bottom-track-artist" id="bottom-bar-artist">Choose a folder, or search online</span>
                   </div>
                 </>
               )}
@@ -2352,7 +2492,7 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
                     <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
                   </svg>
                 </button>
-                <button className="bottom-control-btn play-pause-btn" id="bottom-bar-play" title="Play/Pause" onClick={handlePlayPause}>
+                <button className={`bottom-control-btn play-pause-btn${isWaiting ? ' is-waiting' : ''}`} aria-busy={isWaiting} id="bottom-bar-play" title="Play/Pause" onClick={handlePlayPause}>
                   {isPlaying ? (
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                       <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
@@ -2456,10 +2596,14 @@ export default function Music({ showModal: propShowModal, setShowModal: propSetS
               }}
               onClick={(e) => e.stopPropagation()}
             >
+              <div className="context-list">
+                <div className="context-item" onClick={() => addToQueue(findTrack(contextMenuTrackId), playNext)}>Play Next</div>
+                <div className="context-item" onClick={() => addToQueue(findTrack(contextMenuTrackId), playLast)}>Add to Queue</div>
+              </div>
               <div className="context-header">Add to Playlist</div>
               <div className="context-list">
                 {/* Remove action */}
-                {(favorites.includes(contextMenuTrackId) || (contextMenuPlaylistKey && contextMenuPlaylistKey !== 'all')) && (
+                {contextMenuPlaylistKey && contextMenuPlaylistKey !== 'all' && (
                   <>
                     <div 
                       className="context-item remove-action" 

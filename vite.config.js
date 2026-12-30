@@ -4,11 +4,12 @@ import { proxyUnsplash } from './api/_unsplashProxy.js'
 import { proxyMarket } from './api/_marketProxy.js'
 import { proxyFavicon } from './api/_faviconProxy.js'
 import { proxyNews } from './api/_newsProxy.js'
+import { proxyMusic } from './api/_musicProxy.js'
 import { clientIp, handleCallback, handleCreator, readJsonBody } from './api/_creatorProxy.js'
 import lightAppearance from './scripts/postcss-light-appearance.mjs'
 import accentColors from './scripts/postcss-accent.mjs'
 
-// Serves /api/unsplash, /api/market, /api/favicon, /api/news and /api/creator during `npm run dev` with the
+// Serves /api/unsplash, /api/market, /api/favicon, /api/news, /api/music and /api/creator during `npm run dev` with the
 // same logic as the Vercel functions, reading the server-only keys (UNSPLASH_ACCESS_KEY, the
 // Creator widgets' OAuth settings) from .env.
 function apiDevProxy(accessKey, env) {
@@ -33,6 +34,11 @@ function apiDevProxy(accessKey, env) {
       server.middlewares.use('/api/news', async (req, res) => {
         const query = new URL(req.url, 'http://localhost').searchParams
         const result = await proxyNews(query)
+        res.writeHead(result.status, result.headers).end(result.body)
+      })
+      server.middlewares.use('/api/music', async (req, res) => {
+        const query = new URL(req.url, 'http://localhost').searchParams
+        const result = await proxyMusic(query, env.JAMENDO_CLIENT_ID)
         res.writeHead(result.status, result.headers).end(result.body)
       })
       server.middlewares.use('/api/creator-callback', (req, res) => {

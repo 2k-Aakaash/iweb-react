@@ -17,6 +17,7 @@ import './winter/prefs';
 import './rain/prefs';
 import './seasonal/prefs';
 import { announceReload } from './notes/notesStore';
+import { savedTracks } from './music/sources/normaliseTrack';
 
 // Generic Promise-based IndexedDB helpers for notes DB
 function getNotesDB() {
@@ -189,7 +190,7 @@ function getMusicStoreData() {
       }
       const tx = db.transaction('settings', 'readonly');
       const store = tx.objectStore('settings');
-      const keys = ['tracks-list', 'favorites-list', 'playlists-data', 'music-settings', 'last-played-state', 'directory-handle'];
+      const keys = ['tracks-list', 'favorites-list', 'playlists-data', 'music-settings', 'last-played-state', 'directory-handle', 'online-tracks'];
       const data = {};
       let completed = 0;
 
@@ -320,6 +321,8 @@ export async function exportToIwebBackup(selectedModules) {
         playlists: musicStore['playlists-data'] || {},
         settings: musicStore['music-settings'] || {},
         lastPlayed: musicStore['last-played-state'] || null,
+        // Online songs in playlists and favorites: names and IDs, checked again on the way in.
+        onlineTracks: savedTracks(musicStore['online-tracks']),
         directory: {
           folderName: musicStore['directory-handle'] ? musicStore['directory-handle'].name : 'Music',
           needsReconnect: true
@@ -525,6 +528,7 @@ export async function restoreFromIwebBackup(zip, metadata, selectedModules) {
           'playlists-data': musicData.playlists || {},
           'music-settings': musicData.settings || {},
           'last-played-state': musicData.lastPlayed || null,
+          'online-tracks': savedTracks(musicData.onlineTracks),
           'directory-handle': null // Force user reconnection
         };
 

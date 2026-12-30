@@ -1,0 +1,261 @@
+/* Online music in the Music window: the Library | Online switch, results by source, and where a
+   song comes from. Rows are the window's own .track-row. */
+
+/* (The app gives every button a margin.) */
+.music-scope button,
+.online-results button {
+  margin: 0;
+}
+
+.music-scope {
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  margin: -12px 0 20px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.music-scope button {
+  min-width: 96px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: 500 12px var(--iw-font-ui);
+  color: rgba(255, 255, 255, 0.75);
+  cursor: default;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.music-scope button.is-on {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.online-results section {
+  margin-bottom: 26px;
+}
+
+.online-section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.online-section-header h2 {
+  margin: 0;
+  font: 600 16px var(--iw-font-ui);
+  color: #fff;
+}
+
+.online-section-header span,
+.online-message {
+  font: 400 12px var(--iw-font-ui);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Beside its button, in line with the headings. */
+.online-message {
+  margin: 8px 0;
+  text-align: left;
+}
+
+.online-row {
+  margin-bottom: 6px;
+  gap: 12px;
+}
+
+.online-row.is-unavailable {
+  cursor: default;
+}
+
+.online-row.is-unavailable .track-row-left {
+  opacity: 0.5;
+}
+
+.online-art {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #fff;
+  cursor: inherit;
+}
+
+.online-art .track-row-art {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+
+.online-art svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  padding: 11px;
+  box-sizing: content-box;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.online-row:hover .online-art svg,
+.online-row.active-track .online-art svg,
+.online-art:focus-visible svg {
+  opacity: 1;
+}
+
+.online-row-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.online-tag {
+  max-width: 150px;
+  padding: 2px 7px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 500 10.5px var(--iw-font-ui);
+  color: rgba(255, 255, 255, 0.65);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.online-tag:hover {
+  color: #fff;
+}
+
+.online-badge img {
+  display: block;
+  height: 26px;
+}
+
+.online-row .track-row-duration {
+  min-width: 36px;
+  margin-left: 2px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.online-more {
+  display: block;
+}
+
+.online-link {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 500 12px var(--iw-font-ui);
+  color: #4da3ff;
+  cursor: pointer;
+}
+
+.online-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.online-skeleton {
+  height: 58px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  animation: online-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes online-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* A stream that's loading: a ring around the play button. */
+.online-art.is-waiting::after,
+.play-pause-btn.is-waiting::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: online-spin 0.8s linear infinite;
+}
+
+.online-art.is-waiting::after {
+  inset: 9px;
+}
+
+.online-art.is-waiting svg path {
+  opacity: 0;
+}
+
+.play-pause-btn {
+  position: relative;
+}
+
+@keyframes online-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .online-skeleton {
+    animation: none;
+  }
+}
+
+.music-track-source a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.music-track-source a:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.online-settings {
+  margin-bottom: 24px;
+}
+
+.online-settings h3 {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.online-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.online-settings strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.online-settings small,
+.online-settings p {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
