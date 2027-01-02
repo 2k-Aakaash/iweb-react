@@ -12,6 +12,7 @@ import './appearance/appearance';
 import './appearance/accent';
 import './dock/dockPrefs';
 import './theme/engine';
+import { listOwnSounds, saveOwnSounds } from './theme/ownSounds';
 import './theme/sounds';
 import './winter/prefs';
 import './rain/prefs';
@@ -385,6 +386,15 @@ export async function exportToIwebBackup(selectedModules) {
     console.error('Error exporting custom fonts:', err);
   }
 
+  // 8. Back up the user's own interface sounds
+  try {
+    const sounds = Object.entries(await listOwnSounds());
+    sounds.forEach(([event, { blob }]) => zip.file(`sounds/${event}`, blob));
+    settingsData.own_sounds_meta = Object.fromEntries(sounds.map(([event, { name, blob }]) => [event, { name, type: blob.type }]));
+  } catch (err) {
+    console.error('Error exporting your sounds:', err);
+  }
+
   // Save settings.json
   zip.file('settings.json', JSON.stringify(settingsData, null, 2));
 
@@ -590,5 +600,19 @@ export async function restoreFromIwebBackup(zip, metadata, selectedModules) {
     }
   } catch (err) {
     console.error('Failed to restore custom fonts:', err);
+  }
+
+  // 7. Restore the user's own interface sounds
+  try {
+    const settingsFile = zip.file('settings.json');
+    const meta = settingsFile ? JSON.parse(await settingsFile.async('string')).own_sounds_meta || {} : {};
+    const sounds = {};
+    for (const [event, { name, type }] of Object.entries(meta)) {
+      const bytes = await zip.file(`sounds/${event}`)?.async('arraybuffer');
+      if (bytes) sounds[event] = { name: String(name), blob: new Blob([bytes], { type }) };
+    }
+    if (Object.keys(sounds).length > 0) await saveOwnSounds(sounds);
+  } catch (err) {
+    console.error('Failed to restore your sounds:', err);
   }
 }

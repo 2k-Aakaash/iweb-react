@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import GlassSurface from '../glass/GlassSurface';
 import { answer, useFrontDialog } from '../../libs/dialogs/dialogs';
 import { usePanelOpen } from '../../libs/window/stage';
+import { playUiSound } from '../../libs/theme/sounds';
 import '../../styles/mac-alert.css';
 
 import { IWEB_LOGO } from '../../libs/theme/brand';
@@ -15,6 +16,9 @@ export default function DialogHost() {
   const dialog = useFrontDialog();
   const mainRef = useRef(null);
   usePanelOpen('dialog', Boolean(dialog));
+  useEffect(() => {
+    if (dialog) playUiSound(dialog.kind === 'alert' && !dialog.good ? 'error' : 'alert');
+  }, [dialog]);
 
   useEffect(() => {
     if (!dialog) return undefined;

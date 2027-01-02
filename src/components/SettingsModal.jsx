@@ -315,7 +315,7 @@ export default function SettingsModal({
     try {
       const { restoreFromIwebBackup } = await loadBackupService();
       await restoreFromIwebBackup(importingZip, importMetadata, importModules);
-      await showAlert({ title: 'Backup restored', message: 'iWeb will reload to show it.', buttonLabel: 'Reload' });
+      await showAlert({ good: true, title: 'Backup restored', message: 'iWeb will reload to show it.', buttonLabel: 'Reload' });
       window.location.reload();
     } catch (err) {
       showAlert({ title: 'The backup couldn’t be restored', message: err.message });

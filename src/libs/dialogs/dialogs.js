@@ -20,8 +20,9 @@ function push(dialog) {
   });
 }
 
-export function showAlert({ title, message = '', buttonLabel = 'OK' }) {
-  return push({ kind: 'alert', title, message, confirmLabel: buttonLabel }).then(() => undefined);
+/** `good`: it isn't about something that went wrong (a theme's sounds tell them apart). */
+export function showAlert({ title, message = '', buttonLabel = 'OK', good = false }) {
+  return push({ kind: 'alert', good, title, message, confirmLabel: buttonLabel }).then(() => undefined);
 }
 
 export function showConfirm({ title, message = '', confirmLabel = 'OK', cancelLabel = 'Cancel', destructive = false }) {

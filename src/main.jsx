@@ -14,6 +14,8 @@ import { startAccent } from './libs/appearance/accent'
 import { startClockFont } from './libs/fonts/clockFontBoot'
 import { startTheme } from './libs/theme/engine'
 import { startTitleFont } from './libs/theme/titleFont'
+import { startUiSounds } from './libs/theme/uiSoundEvents'
+import { startOwnSounds } from './libs/theme/ownSounds'
 
 // Light / Dark / Auto (Settings → Appearance), on <html> before the first frame.
 startAppearance()
@@ -32,6 +34,9 @@ startClockFont()
 startTitleFont()
 // The theme in use (libs/theme): applied before the desktop is revealed.
 startTheme()
+// Its interface sounds, and the user's own in their place.
+startUiSounds()
+startOwnSounds()
 
 // Offline support for the website (PWA). Not in the extension, which has its own service
 // worker. This lives here, not inline in index.html: extension pages block inline scripts.

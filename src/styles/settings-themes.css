@@ -210,3 +210,29 @@
 .th-title-font select {
   max-width: 180px;
 }
+
+.th-sound-volume {
+  width: 180px;
+}
+
+.th-sound-hint {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.th-sound-row {
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.th-sound-name {
+  min-width: 0;
+}
+
+.th-sound-btns {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}

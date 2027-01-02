@@ -142,8 +142,13 @@ Every key is optional:
 - **`titleFont`**: `true` lets people set your titles in a font of their own (Settings →
   Appearance → Theme). Read it in skin.css with yours after it: `font-family:
   var(--iw-font-title, "Paper Serif"), serif`. Needs iWeb 3.11; earlier versions ignore it.
-- **`sounds`**: short sounds for `open`, `close`, `minimize` and `notification`, under 1 MB
-  each (well under a second is best). People can turn theme sounds off in Settings.
+- **`sounds`**: short sounds, under 1 MB each (well under a second is best), for any of:
+  `open`, `close`, `minimize` (windows) and `notification`; and, from iWeb 3.12, `move` (going
+  through a menu or list), `select`, `back`, `switchOn`, `switchOff`, `panelOpen`, `panelClose`
+  (Spotlight, Apps, Control Center…), `alert` and `error`. Earlier versions refuse a theme with
+  the new ones, so set `minIweb` to `3.12`. One action plays one sound, and `move` plays at half
+  volume: make it the lightest. People can turn theme sounds off, set their volume and use their
+  own files in Settings.
 
 Token values may not contain `;`, `{`, `}`, `<`, `>`, `\`, `@`, `url(` or unbalanced quotes
 or brackets. Images and fonts go in `icons`, `fonts` and `skin.css` instead.

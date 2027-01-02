@@ -45,7 +45,8 @@ function RoundTile({ label, on = false, disabled = false, onClick, children }) {
   );
 }
 
-function PillTile({ label, detail, on = false, icon, onClick, onIconClick, chevron = false, iconLabel }) {
+/** `toggle`: the whole tile turns it on and off. */
+function PillTile({ label, detail, on = false, icon, onClick, onIconClick, chevron = false, iconLabel, toggle = false }) {
   return (
     <div className="cc-tile cc-pill glass-host">
       <Glass />
@@ -53,12 +54,12 @@ function PillTile({ label, detail, on = false, icon, onClick, onIconClick, chevr
         type="button"
         className={`cc-pill-icon${on ? ' is-on' : ''}`}
         aria-label={iconLabel || label}
-        aria-pressed={onIconClick ? on : undefined}
+        aria-pressed={onIconClick || toggle ? on : undefined}
         onClick={onIconClick || onClick}
       >
         {icon}
       </button>
-      <button type="button" className="cc-pill-text" onClick={onClick}>
+      <button type="button" className="cc-pill-text" aria-pressed={toggle ? on : undefined} onClick={onClick}>
         <span className="cc-pill-label">{label}</span>
         {detail && <span className="cc-pill-detail">{detail}</span>}
         {chevron && <span className="cc-pill-chevron"><ChevronRightIcon size={11} /></span>}
@@ -137,6 +138,7 @@ function FocusTile() {
       label="Focus"
       detail={focus ? 'On' : null}
       on={focus}
+      toggle
       icon={<MoonIcon size={17} />}
       onClick={() => focusPref.set(!focus)}
     />

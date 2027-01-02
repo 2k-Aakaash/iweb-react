@@ -4,6 +4,7 @@
 // data-iw-stage for themes, and the key prompts show the keys that work there.
 import { useEffect, useSyncExternalStore } from 'react';
 import { useWindows } from './windowRegistry';
+import { playUiSound } from '../theme/sounds';
 
 let panels = Object.freeze([]); // in the order they opened
 const listeners = new Set();
@@ -22,7 +23,12 @@ export function usePanelOpen(id, open) {
   useEffect(() => {
     if (!open) return undefined;
     setPanels([...panels.filter((p) => p !== id), id]);
-    return () => setPanels(panels.filter((p) => p !== id));
+    const sound = id !== 'dialog'; // alerts have their own (DialogHost.jsx)
+    if (sound) playUiSound('panelOpen');
+    return () => {
+      setPanels(panels.filter((p) => p !== id));
+      if (sound) playUiSound('panelClose');
+    };
   }, [id, open]);
 }
 

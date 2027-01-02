@@ -12,10 +12,10 @@ import {
 import { showAlert, showConfirm } from '../../libs/dialogs/dialogs';
 import { notify } from '../../libs/notifications/notifications';
 import { openThemeStore } from '../../libs/theme/storeEvents';
-import { themeSoundsPref } from '../../libs/theme/sounds';
 import { keyPromptsPref } from '../../libs/theme/keyPrompts';
 import { titleFontPref } from '../../libs/theme/titleFont';
 import { addCustomFont, listCustomFonts } from '../../libs/fonts/customFonts';
+import ThemeSounds from './ThemeSounds';
 import { usePref } from '../../libs/prefs/storedPref';
 import '../../styles/settings-themes.css';
 
@@ -116,11 +116,11 @@ const APPEARANCE_NOTE = { dark: 'Dark only', light: 'Light only', both: '' };
 
 export default function ThemePicker() {
   const { installed, applied, missing } = useThemes();
-  const soundsOn = usePref(themeSoundsPref);
   const promptsOn = usePref(keyPromptsPref);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const themes = [BUILT_IN, ...installed];
+  const inUse = installed.find((t) => t.id === applied);
   const [selected, setSelected] = useState(applied);
   const current = themes.find((t) => t.id === selected) || BUILT_IN;
 
@@ -226,9 +226,9 @@ export default function ThemePicker() {
 
         {current.wallpapers?.length > 1 && applied === current.id && <Wallpapers theme={current} />}
 
-        {installed.find((t) => t.id === applied)?.hasTitleFont && <TitleFont theme={installed.find((t) => t.id === applied)} />}
+        {inUse?.hasTitleFont && <TitleFont theme={inUse} />}
 
-        {installed.find((t) => t.id === applied)?.hasKeyPrompts && (
+        {inUse?.hasKeyPrompts && (
           <div className="settings-row th-sounds">
             <label className="settings-label" htmlFor="theme-key-prompts">Key prompts</label>
             <input
@@ -241,18 +241,7 @@ export default function ThemePicker() {
           </div>
         )}
 
-        {installed.find((t) => t.id === applied)?.hasSounds && (
-          <div className="settings-row th-sounds">
-            <label className="settings-label" htmlFor="theme-sounds">Theme sounds</label>
-            <input
-              id="theme-sounds"
-              type="checkbox"
-              className="settings-switch"
-              checked={soundsOn}
-              onChange={(e) => themeSoundsPref.set(e.target.checked)}
-            />
-          </div>
-        )}
+        {inUse?.hasSounds && <ThemeSounds theme={inUse} />}
 
         <div className="settings-row th-install">
           <span className="settings-row-hint th-install-hint">

@@ -5,6 +5,7 @@ import { keyPromptsPref, promptsFor } from '../../libs/theme/keyPrompts';
 import { themedOptions } from '../../libs/theme/icons';
 import { useAppName } from '../../libs/theme/names';
 import { usePref } from '../../libs/prefs/storedPref';
+import { focusPref } from '../../libs/controlcenter/ccPrefs';
 import { APPS_TOGGLE } from '../apps/AppsLauncher';
 import '../../styles/key-prompts.css';
 
@@ -14,6 +15,7 @@ export default function Stage({ onSpotlight }) {
   const current = useStage();
   const themed = Boolean(themedOptions.use().keyPrompts);
   const wanted = usePref(keyPromptsPref);
+  const focus = usePref(focusPref);
 
   useLayoutEffect(() => {
     const { dataset } = document.documentElement;
@@ -23,6 +25,7 @@ export default function Stage({ onSpotlight }) {
   }, [current.stage, current.id]);
 
   if (!themed || !wanted) return null;
+  if (focus && current.stage === 'desktop') return null; // Focus keeps the desktop clear
   return <KeyPrompts key={`${current.stage}:${current.id}`} current={current} onSpotlight={onSpotlight} />;
 }
 
