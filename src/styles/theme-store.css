@@ -1,299 +1,713 @@
-/* The Theme Store window (components/themes/ThemeStoreWindow.jsx), on the Atmosphere window
-   frame (.atm-overlay / .atm-window in atmosphere.css). */
+/* The Theme Store window (components/themes/ThemeStoreWindow.jsx), after the macOS 26 App
+   Store, on the Atmosphere window frame (.atm-overlay / .atm-window in atmosphere.css). Its
+   Light look is generated (scripts/postcss-light-appearance.mjs). */
 
-.ts-window {
-  width: min(880px, 100%);
-  height: min(640px, 100%);
+/* Both classes: atmosphere.css may come after this file in a build. */
+.atm-window.ts-window {
+  width: min(1040px, 100%);
+  height: min(720px, 100%);
 }
 
-.ts-toolbar {
+/* The layout follows the window's own width, which people can change. */
+.ts-shell {
+  flex: 1;
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px 12px 92px; /* clear of the window buttons */
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: 0;
+  container: theme-store / inline-size;
 }
 
-.ts-title {
-  margin: 0;
-  font-family: var(--iw-font-bold);
-  font-size: 15px;
-  white-space: nowrap;
-}
+/* ── Sidebar: a pane of glass floating inside the window ─────────────────── */
 
-.ts-tabs {
+.ts-sidebar {
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.ts-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.ts-tab.is-active {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.ts-count {
-  min-width: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: #0a84ff;
-  color: #fff;
-  font-size: 10px;
-  line-height: 16px;
-  text-align: center;
+  flex-direction: column;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 212px;
+  margin: 8px 0 8px 8px;
+  padding: 42px 10px 10px; /* room for the window buttons (style.css places them) */
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: max(0px, calc(var(--iw-radius-window) - 7px));
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .ts-search {
-  min-width: 0;
-  flex: 1;
-  max-width: 220px;
-  margin-left: auto;
-  padding: 5px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  outline: none;
-  background: rgba(255, 255, 255, 0.07);
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 28px;
+  margin-bottom: 12px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  cursor: text;
 }
 
-.ts-search:focus-visible {
+.ts-search:focus-within {
   box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.45);
 }
 
-.ts-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px 18px;
+.ts-search svg {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  color: rgba(255, 255, 255, 0.6);
 }
 
-.ts-grid {
+.ts-window .ts-search input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important; /* the pill is the field */
+  background: none !important;
+  color: #fff;
+  font: inherit;
+}
+
+.ts-search input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.ts-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ts-nav-group {
+  padding: 14px 8px 4px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+}
+
+.ts-window .ts-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: default;
+  text-align: left;
+}
+
+.ts-nav-item svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: #0a84ff;
+}
+
+.ts-window .ts-nav-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ts-window .ts-nav-item.is-active {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.ts-count {
+  min-width: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.ts-window :is(button, a, .ts-shelf-row):focus-visible {
+  outline: 3px solid rgba(10, 132, 255, 0.55);
+  outline-offset: 1px;
+}
+
+/* ── Pages ──────────────────────────────────────────────────────────────── */
+
+.ts-page {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  padding: 24px 28px 28px;
+}
+
+.ts-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+  margin-bottom: 16px;
+}
+
+.ts-page-head h1,
+.ts-product h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--iw-font-bold);
+  font-size: 27px;
+  font-weight: normal;
+  line-height: 1.2;
+}
+
+.ts-section {
+  margin-top: 26px;
+}
+
+.ts-page-head + .ts-section {
+  margin-top: 0;
+}
+
+.ts-section h2 {
+  margin: 0 0 10px;
+  font-family: var(--iw-font-bold);
+  font-size: 18px;
+  font-weight: normal;
+}
+
+.ts-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.ts-art-empty {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ts-art-iweb {
+  background:
+    radial-gradient(120% 90% at 20% 10%, rgba(120, 160, 255, 0.95), transparent 60%),
+    radial-gradient(110% 100% at 90% 90%, rgba(255, 140, 200, 0.9), transparent 60%),
+    #26304f;
+}
+
+/* Pill buttons. */
+.ts-window .ts-btn {
+  flex-shrink: 0;
+  min-width: 66px;
+  height: 28px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #6cb4ff;
+  cursor: pointer;
+  font-family: var(--iw-font-ui);
+  font-size: 13px;
+  transition: filter 0.15s ease, scale 0.15s ease;
+}
+
+.ts-window .ts-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.ts-window .ts-btn:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.ts-window .ts-btn.is-primary {
+  background: #0a84ff;
+  color: hsl(0 0% 100%); /* white in Light too: only hex and rgb() are converted */
+}
+
+.ts-window .ts-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ts-inuse {
+  flex-shrink: 0;
+  min-width: 66px;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}
+
+/* The download ring. */
+.ts-window .ts-ring {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin: 0 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.ts-ring svg {
+  display: block;
+  rotate: -90deg;
+}
+
+.ts-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.ts-ring-track {
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
+.ts-ring-fill {
+  stroke: #0a84ff;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.2s linear;
+}
+
+.ts-ring-stop {
+  fill: #0a84ff;
+}
+
+.ts-ring.is-installing svg {
+  animation: ts-spin 0.9s linear infinite;
+}
+
+@keyframes ts-spin {
+  to { rotate: 270deg; }
+}
+
+/* ── Discover ───────────────────────────────────────────────────────────── */
+
+.ts-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+  box-sizing: border-box;
+  min-height: 330px;
+  padding: 24px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.ts-hero.is-loading {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.ts-window .ts-hero-open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.ts-window .ts-hero-open:focus-visible {
+  outline-offset: -3px;
+}
+
+.ts-hero-art {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: inherit;
+  transition: scale 0.6s var(--iw-ease);
+}
+
+.ts-hero:hover .ts-hero-art {
+  scale: 1.015;
+}
+
+/* Darkens the picture's lower part, so the words read on any theme. */
+.ts-hero-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.55) 32%, transparent 68%);
+}
+
+.ts-hero-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.ts-hero-kicker {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12px;
+}
+
+.ts-hero-name {
+  font-family: var(--iw-font-bold);
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.ts-hero-text p {
+  max-width: 54ch;
+  margin: 5px 0 0;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.4;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ts-hero > :is(.ts-btn, .ts-ring, .ts-inuse) {
+  position: relative;
+}
+
+.ts-window .ts-hero > .ts-btn {
+  background: #fff;
+  color: #1d1d1f;
+}
+
+.ts-hero > .ts-inuse {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ts-look {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 14px;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.ts-window .ts-look button {
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+
+.ts-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  column-gap: 28px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.ts-card {
+.ts-row {
   display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.05);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
-.ts-card-main {
+.ts-row-main {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 8px 4px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   text-align: left;
 }
 
-.ts-card-main:focus-visible {
-  outline: 2px solid #0a84ff;
-  outline-offset: -2px;
-}
-
-.ts-card-name {
-  margin-top: 6px;
-  font-size: 13px;
-}
-
-.ts-card-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  min-height: 28px;
-  padding: 4px 8px 10px;
-}
-
-.ts-preview {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  border-radius: 9px;
-  object-fit: cover;
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.ts-preview-empty {
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
-}
-
-.ts-meta {
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 11.5px;
-}
-
-.ts-btn {
-  padding: 4px 12px;
+.ts-window button.ts-row-main {
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: none;
   cursor: pointer;
-  font-size: 12px;
 }
 
-.ts-btn.is-primary {
-  background: #0a84ff;
+.ts-row-art {
+  flex-shrink: 0;
+  width: 92px;
+  border-radius: 10px;
+}
+
+.ts-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ts-row-text strong,
+.ts-story strong,
+.ts-status strong {
+  font-family: var(--iw-font-ui);
+  font-size: 14px;
+  font-weight: normal;
+}
+
+.ts-row-text span {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-stories {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 26px;
+}
+
+.ts-story {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
   color: #fff;
+  text-decoration: none;
 }
 
-.ts-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
+a.ts-story:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
-.ts-inuse {
-  align-self: center;
-  color: rgba(255, 255, 255, 0.55);
+.ts-story svg {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 5px;
+  color: #0a84ff;
+}
+
+.ts-story span {
+  color: rgba(255, 255, 255, 0.65);
   font-size: 12px;
+  line-height: 1.4;
 }
 
 .ts-status {
   display: grid;
   justify-items: center;
-  gap: 10px;
-  padding: 48px 16px;
-  color: rgba(255, 255, 255, 0.7);
+  gap: 4px;
+  padding: 90px 16px;
   text-align: center;
 }
 
-.ts-status p {
-  margin: 0;
+.ts-status strong {
+  font-size: 17px;
 }
 
-.ts-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.ts-status p {
+  margin: 0 0 10px;
+  color: rgba(255, 255, 255, 0.65);
 }
+
+/* ── A theme's page ─────────────────────────────────────────────────────── */
 
 .ts-window .ts-back {
-  align-self: flex-start;
-  padding: 2px 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 14px;
+  padding: 0;
   border: 0;
-  background: transparent;
-  color: #0a84ff;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  font-size: 12.5px;
 }
 
-.ts-detail-head {
+.ts-back svg,
+.ts-arrow svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ts-product-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 22px;
 }
 
-.ts-detail-name {
-  margin: 0 0 4px;
-  font-family: var(--iw-font-bold);
-  font-size: 20px;
+.ts-product-art {
+  flex-shrink: 0;
+  width: 208px;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+
+.ts-product-text {
+  min-width: 0;
+}
+
+.ts-product-text p {
+  margin: 3px 0 14px;
+  color: rgba(255, 255, 255, 0.65);
 }
 
 .ts-actions {
   display: flex;
-  flex-shrink: 0;
-  gap: 6px;
-}
-
-.ts-desc {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.8);
-  line-height: 1.5;
-}
-
-.ts-tags {
-  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
-.ts-tag {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+.ts-actions .ts-inuse {
+  text-align: left;
+  min-width: 0;
+  margin-right: 8px;
+}
+
+.ts-facts {
+  display: flex;
+  margin: 24px 0 20px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ts-facts div {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  text-align: center;
+}
+
+.ts-facts div + div {
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ts-facts dt {
+  color: rgba(255, 255, 255, 0.55);
   font-size: 11px;
 }
 
-.ts-gallery {
+.ts-facts dd {
+  margin: 4px 0 0;
+  overflow: hidden;
+  font-family: var(--iw-font-ui);
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+
+.ts-shelf {
+  position: relative;
+  margin: 0 -28px;
+}
+
+.ts-shelf-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 4px 28px;
+  scroll-padding: 0 28px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.ts-shot {
+  flex-shrink: 0;
+  width: min(480px, 82%);
+  border-radius: 14px;
+  scroll-snap-align: start;
+}
+
+.ts-window .ts-arrow {
+  position: absolute;
+  top: calc(50% - 18px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(50, 50, 54, 0.94);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.ts-arrow.is-back { left: 12px; }
+.ts-arrow.is-next { right: 12px; }
+
+.ts-desc {
+  max-width: 70ch;
+  margin: 20px 0 0;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ts-info {
+  margin: 0;
+}
+
+.ts-info div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.ts-info dt {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.ts-info dd {
+  margin: 0;
+  text-align: right;
 }
 
 .ts-note {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.55);
+  margin: 12px 0 0;
+  color: rgba(255, 255, 255, 0.6);
   font-size: 12px;
 }
 
-.ts-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
+/* ── Narrow windows, then small screens (the sidebar goes along the top) ─────────────── */
 
-.ts-footer-links {
-  display: flex;
-  flex-shrink: 0;
-  gap: 14px;
-}
-
-.ts-window .ts-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #0a84ff;
-  cursor: pointer;
-  font-size: 12px;
-  text-decoration: none;
+@container theme-store (max-width: 660px) {
+  .ts-page { padding: 18px 18px 22px; }
+  .ts-shelf { margin: 0 -18px; }
+  .ts-shelf-row { padding: 4px 18px; scroll-padding: 0 18px; }
+  .ts-sidebar { width: 168px; }
+  .ts-hero { min-height: 250px; padding: 18px; }
+  .ts-hero-name { font-size: 24px; }
+  .ts-product-art { width: 140px; }
+  .ts-product-head { gap: 16px; }
+  .ts-stories { grid-template-columns: 1fr; }
+  .ts-facts { flex-wrap: wrap; row-gap: 12px; }
+  .ts-facts div { flex: 1 0 40%; }
+  .ts-facts div:nth-child(odd) { border-left: 0; }
 }
 
 @media (max-width: 640px) {
-  .ts-toolbar {
-    flex-wrap: wrap;
-    padding-left: 18px;
-    padding-top: 40px;
+  .ts-shell { flex-direction: column; }
+
+  .ts-sidebar {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 10px;
+    width: auto;
+    margin: 8px 8px 0;
+    padding: 8px 8px 8px 76px;
   }
 
-  .ts-search {
-    max-width: none;
-  }
-
-  .ts-footer {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+  .ts-search { flex: 1; margin: 0; }
+  .ts-nav { display: flex; flex: 1 0 100%; margin-left: -68px; overflow-x: auto; }
+  .ts-nav-group, .ts-nav-item svg, .ts-settings { display: none !important; }
+  .ts-product-head { flex-direction: column; align-items: flex-start; }
 }
 
-.ts-search::placeholder {
-  color: rgba(255, 255, 255, 0.45);
+@media (prefers-reduced-motion: reduce) {
+  .ts-hero-art,
+  .ts-window .ts-btn { transition: none; }
+  .ts-hero:hover .ts-hero-art { scale: none; }
+  .ts-ring.is-installing svg { animation-duration: 2.5s; }
 }
