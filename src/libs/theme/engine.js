@@ -58,6 +58,7 @@ export const summarize = (record) => ({
   hasWallpaper: Boolean(record.tokens?.wallpaper),
   wallpapers: record.tokens?.wallpapers || [],
   hasKeyPrompts: Boolean(record.tokens?.keyPrompts),
+  hasTitleFont: Boolean(record.tokens?.titleFont),
   hasSounds: Object.keys(record.tokens?.sounds || {}).length > 0,
   removed: record.removed || [],
   installedAt: record.installedAt,

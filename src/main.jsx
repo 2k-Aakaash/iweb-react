@@ -13,6 +13,7 @@ import { startAppearance } from './libs/appearance/appearance'
 import { startAccent } from './libs/appearance/accent'
 import { startClockFont } from './libs/fonts/clockFontBoot'
 import { startTheme } from './libs/theme/engine'
+import { startTitleFont } from './libs/theme/titleFont'
 
 // Light / Dark / Auto (Settings → Appearance), on <html> before the first frame.
 startAppearance()
@@ -27,6 +28,8 @@ try {
 startAccent()
 // The clock's chosen font: loading now, the digits held back until it's ready.
 startClockFont()
+// The user's own font for a theme's titles.
+startTitleFont()
 // The theme in use (libs/theme): applied before the desktop is revealed.
 startTheme()
 

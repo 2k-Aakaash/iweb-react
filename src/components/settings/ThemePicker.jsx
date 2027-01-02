@@ -14,6 +14,8 @@ import { notify } from '../../libs/notifications/notifications';
 import { openThemeStore } from '../../libs/theme/storeEvents';
 import { themeSoundsPref } from '../../libs/theme/sounds';
 import { keyPromptsPref } from '../../libs/theme/keyPrompts';
+import { titleFontPref } from '../../libs/theme/titleFont';
+import { addCustomFont, listCustomFonts } from '../../libs/fonts/customFonts';
 import { usePref } from '../../libs/prefs/storedPref';
 import '../../styles/settings-themes.css';
 
@@ -67,6 +69,44 @@ function Wallpapers({ theme }) {
           <span>{w.name}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+// The font of the theme's titles: its own, or one the user added (also under Clock Font).
+function TitleFont({ theme }) {
+  const chosen = usePref(titleFontPref);
+  const [fonts, setFonts] = useState([]);
+  const fileRef = useRef(null);
+  useEffect(() => {
+    let live = true;
+    listCustomFonts().then((list) => live && setFonts(list)).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const add = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { family } = await addCustomFont(file);
+      setFonts(await listCustomFonts());
+      titleFontPref.set(family);
+    } catch (err) {
+      console.error('Failed to add a title font:', err);
+      showAlert({ title: 'The font couldn’t be added', message: 'Use a TTF, OTF, WOFF or WOFF2 font file.' });
+    }
+  };
+  return (
+    <div className="settings-row th-sounds">
+      <label className="settings-label" htmlFor="theme-title-font">Title font</label>
+      <span className="th-title-font">
+        <select id="theme-title-font" className="settings-select" value={fonts.some((f) => f.family === chosen) ? chosen : ''} onChange={(e) => titleFontPref.set(e.target.value)}>
+          <option value="">{theme.name}</option>
+          {fonts.map((f) => <option key={f.family} value={f.family}>{f.name}</option>)}
+        </select>
+        <button type="button" className="settings-btn settings-btn-secondary" onClick={() => fileRef.current.click()}>Add Font…</button>
+        <input ref={fileRef} type="file" accept=".ttf,.otf,.woff,.woff2" hidden onChange={add} />
+      </span>
     </div>
   );
 }
@@ -185,6 +225,8 @@ export default function ThemePicker() {
         </div>
 
         {current.wallpapers?.length > 1 && applied === current.id && <Wallpapers theme={current} />}
+
+        {installed.find((t) => t.id === applied)?.hasTitleFont && <TitleFont theme={installed.find((t) => t.id === applied)} />}
 
         {installed.find((t) => t.id === applied)?.hasKeyPrompts && (
           <div className="settings-row th-sounds">

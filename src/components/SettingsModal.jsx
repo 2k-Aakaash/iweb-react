@@ -3,7 +3,6 @@ import { showAlert } from '../libs/dialogs/dialogs';
 import { notify } from '../libs/notifications/notifications';
 // Backups (jszip, the search database…) load when one is restored, not with Settings.
 const loadBackupService = () => import('../libs/backupService');
-import { openIwebDB } from '../libs/wallpaper/db';
 import WallpaperSettings from './WallpaperSettings';
 import { useMacWindow } from '../libs/window/useMacWindow';
 import GlassSurface from './glass/GlassSurface';
@@ -31,7 +30,9 @@ import DataControlsPane from './settings/DataControlsPane';
 import WidgetsPane from './settings/WidgetsPane';
 import SeasonsPane, { SeasonalAppearanceRow } from './settings/SeasonsPane';
 import BookmarksPane from './settings/BookmarksPane';
-import { deleteCustomFonts, listCustomFonts } from '../libs/fonts/customFonts';
+import { addCustomFont, deleteCustomFonts, listCustomFonts } from '../libs/fonts/customFonts';
+import { useThemes } from '../libs/theme/engine';
+import { titleFontPref } from '../libs/theme/titleFont';
 
 // Panes that moved keep their old ids: Winter Wonderland's settings are in Seasons (3.6).
 const PANE_ALIASES = { winter: 'seasons' };
@@ -110,6 +111,8 @@ export default function SettingsModal({
 
   // Custom fonts state & ref
   const [customFonts, setCustomFonts] = useState([]);
+  const themes = useThemes();
+  const theme = themes.installed.find((t) => t.id === themes.applied);
   const fontFileInputRef = useRef(null);
   // Deleting custom fonts: one from its card, or several in Select mode (like the wallpapers).
   const [fontSelecting, setFontSelecting] = useState(false);
@@ -172,6 +175,7 @@ export default function SettingsModal({
         setClockFont('');
         localStorage.removeItem('selectedFont');
       }
+      if (deleted.includes(titleFontPref.get())) titleFontPref.set('');
       exitFontSelection();
     } catch (err) {
       console.error('Failed to delete custom fonts:', err);
@@ -183,51 +187,16 @@ export default function SettingsModal({
     }
   };
 
-  const handleUploadCustomFont = (e) => {
+  const handleUploadCustomFont = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = async (ev) => {
-        const arrayBuffer = ev.target.result;
-        const fontName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-        // Make clean font-family name
-        const cleanFontFamily = "custom_" + fontName.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase();
-        
-        // Save to IndexedDB
-        let db;
-        try {
-          db = await openIwebDB();
-        } catch (err) {
-          console.error('Error opening iWebDB for custom fonts:', err);
-          return;
-        }
-        const tx = db.transaction('custom_fonts', 'readwrite');
-        const store = tx.objectStore('custom_fonts');
-        
-        const newFontBlob = new Blob([arrayBuffer], { type: file.type || 'font/woff2' });
-        const record = {
-          family: cleanFontFamily,
-          name: fontName,
-          blob: newFontBlob
-        };
-        
-        const putReq = store.put(record);
-        putReq.onsuccess = async () => {
-          // Load dynamically into the document
-          try {
-            const fontUrl = URL.createObjectURL(newFontBlob);
-            const fontFace = new FontFace(cleanFontFamily, `url(${fontUrl})`);
-            await fontFace.load();
-            document.fonts.add(fontFace);
-            console.log(`Registered custom font: ${fontName}`);
-          } catch (err) {
-            console.error("Error registering FontFace:", err);
-          }
-          // Reload custom fonts list
-          loadCustomFonts();
-        };
-      };
-      reader.readAsArrayBuffer(file);
+    e.target.value = ''; // so the same file can be picked again
+    if (!file) return;
+    try {
+      await addCustomFont(file);
+      loadCustomFonts();
+    } catch (err) {
+      console.error('Failed to add a custom font:', err);
+      showAlert({ title: 'The font couldn’t be added', message: 'Use a TTF, OTF, WOFF or WOFF2 font file.' });
     }
   };
 
@@ -552,6 +521,8 @@ export default function SettingsModal({
                 )}
                 <div className={`settings-font-grid${fontSelecting ? ' is-selecting' : ''}`}>
                   {[
+                    // No font chosen: the theme's own, or iWeb's.
+                    { name: theme?.name || 'Default', family: '', preview: theme ? 'var(--iw-font-heavy)' : 'inherit' },
                     ...fontOptions,
                     ...customFonts.map(f => ({ name: f.name, family: f.family, custom: true }))
                   ].map((font) => {
@@ -579,7 +550,7 @@ export default function SettingsModal({
                           }
                         }}
                       >
-                        <div className="settings-font-preview" style={{ fontFamily: font.family }}>
+                        <div className="settings-font-preview" style={{ fontFamily: font.preview || font.family }}>
                           12
                         </div>
                         <span className="settings-font-name" title={font.name}>{font.name}</span>

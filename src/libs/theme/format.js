@@ -273,7 +273,9 @@ export function validateTokens(raw, hasFile = () => true) {
     fail('BAD_TOKENS', 'tokens.json: "glassEffect" must be "on" or "off".');
   }
 
-  if (raw.keyPrompts != null && typeof raw.keyPrompts !== 'boolean') fail('BAD_TOKENS', 'tokens.json: "keyPrompts" must be true or false.');
+  for (const key of ['keyPrompts', 'titleFont']) {
+    if (raw[key] != null && typeof raw[key] !== 'boolean') fail('BAD_TOKENS', `tokens.json: "${key}" must be true or false.`);
+  }
 
   const wallpaperFile = (value) => {
     const path = cleanPath(value);
@@ -303,6 +305,7 @@ export function validateTokens(raw, hasFile = () => true) {
     wallpaper,
     wallpapers,
     keyPrompts: raw.keyPrompts === true,
+    titleFont: raw.titleFont === true,
     glassEffect: raw.glassEffect === 'off' ? 'off' : 'on',
   };
 }

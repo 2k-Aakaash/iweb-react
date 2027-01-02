@@ -4,6 +4,7 @@
 // keeps the digits hidden (html.clock-font-pending, desktop.css) until it's ready, or until
 // LIMIT_MS have passed so a missing or slow font can never keep the clock away.
 import { openIwebDB, reqToPromise, STORES } from '../wallpaper/db.js';
+import { titleFontPref } from '../theme/titleFont.js';
 
 const LIMIT_MS = 1200;
 const PENDING = 'clock-font-pending';
@@ -41,7 +42,8 @@ async function loadChosen(family) {
 }
 
 export function startClockFont() {
-  const family = storedClockFont();
+  // Without one, a theme's clock may be in the title font (libs/theme/titleFont.js).
+  const family = storedClockFont() || titleFontPref.get();
   if (!family || typeof document === 'undefined' || !document.fonts) return;
   const root = document.documentElement;
   root.classList.add(PENDING);

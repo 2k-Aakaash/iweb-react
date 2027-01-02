@@ -139,6 +139,9 @@ Every key is optional:
 - **`keyPrompts`**: `true` shows the keys that work right now at the bottom right (Back `Esc`),
   as games do. Style them through `[data-iw="key-prompts"]`. People can turn them off in
   Settings, and they're hidden on small screens. Needs iWeb 3.10.
+- **`titleFont`**: `true` lets people set your titles in a font of their own (Settings →
+  Appearance → Theme). Read it in skin.css with yours after it: `font-family:
+  var(--iw-font-title, "Paper Serif"), serif`. Needs iWeb 3.11; earlier versions ignore it.
 - **`sounds`**: short sounds for `open`, `close`, `minimize` and `notification`, under 1 MB
   each (well under a second is best). People can turn theme sounds off in Settings.
 
@@ -182,7 +185,7 @@ Defined in [`src/styles/tokens.css`](../src/styles/tokens.css) with iWeb's own v
 | `font-medium` | SF Pro Display Medium | Settings, Markets, long labels |
 | `font-bold` | SF Pro Display Bold | Headings |
 | `font-rounded` | SF Rounded Semibold | Widgets, Notes, Control Center |
-| `font-heavy` | SF Pro Display Heavy | The clock, large numbers |
+| `font-heavy` | SF Pro Display Heavy | Large numbers, and your theme's card in Settings → General → Clock Font. Set the clock in the same font |
 | `font-system` | The system font | Long text (Notes body, tasks) |
 | `font-mono` | The system monospace font | Code |
 | `radius-window` | 24px | Settings, News, Atmosphere, Frontier, the Theme Store |
