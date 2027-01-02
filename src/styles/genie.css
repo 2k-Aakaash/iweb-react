@@ -39,8 +39,9 @@
 }
 
 /* Live Liquid Glass layers (SVG filters) are far too costly to run in every strip; the
-   strips paint a pre-blurred still of the glass instead. */
-.genie-copy .glass-surface {
+   strips paint a pre-blurred still of the glass instead. Without glass (a theme's
+   glassEffect: off) the layer is only the theme's material, so the strips keep it. */
+.genie-copy:not(.is-solid) .glass-surface {
   display: none !important;
 }
 

@@ -4,6 +4,7 @@
 // transforms change per frame (compositor work); the copies are built once per run.
 import { genieRows, rectToQuadMatrix } from './geometry';
 import { backdropImage, backdropReady } from './backdrop';
+import { themedGlass } from '../theme/icons';
 import '../../styles/genie.css';
 
 // Measured from the real macOS minimise (~430ms from first bend to inside the icon).
@@ -63,8 +64,14 @@ function applyScroll(copy, paths) {
 }
 
 // The copies can't blur what's behind them, so they get a still of the glass instead: the
-// window's own tint over a pre-blurred picture of the wallpaper behind it.
+// window's own tint over a pre-blurred picture of the wallpaper behind it. Returns whether they
+// did: under a theme without glass (docs/THEMES.md, glassEffect) they keep the window's own
+// solid material, and nothing is blurred.
 function paintGlass(copy, el, win, overlay) {
+  if (themedGlass.get('off')) {
+    copy.classList.add('is-solid');
+    return false;
+  }
   const style = getComputedStyle(el);
   // Liquid Glass windows (<GlassSurface>): a lightly frosted wallpaper under the glass veil.
   if (el.classList.contains('glass-host')) {
@@ -74,7 +81,7 @@ function paintGlass(copy, el, win, overlay) {
     copy.style.setProperty('background-image', still ? `linear-gradient(${tone}, ${tone}), url("${still}")` : 'none', 'important');
     copy.style.setProperty('background-size', '100% 100%', 'important');
     copy.style.setProperty('background-color', still ? 'transparent' : 'rgba(18, 20, 32, 0.9)', 'important');
-    return;
+    return true;
   }
   // Other windows: their backdrop-filter, which also sees the overlay's dimming.
   const tint = style.backgroundColor;
@@ -89,6 +96,7 @@ function paintGlass(copy, el, win, overlay) {
   } else {
     copy.style.setProperty('background-color', 'rgba(18, 20, 32, 0.9)', 'important');
   }
+  return true;
 }
 
 /**
@@ -134,9 +142,9 @@ export function createGenie(el, { getTarget, overlay = null }) {
     template.style.setProperty('box-sizing', 'border-box', 'important');
     template.style.setProperty('width', `${width}px`, 'important');
     template.style.setProperty('height', `${height}px`, 'important');
-    paintGlass(template, el, win, overlay);
+    const glass = paintGlass(template, el, win, overlay);
     // The same still, for the live window's first moments after the hand-back (handBack).
-    still = {
+    still = glass && {
       image: template.style.getPropertyValue('background-image'),
       size: template.style.getPropertyValue('background-size'),
       color: template.style.getPropertyValue('background-color'),
