@@ -17,7 +17,7 @@ export const STORE_TAG = 'store';
 const RELEASE_API = `https://api.github.com/repos/${THEMES_REPO}/releases/tags/${STORE_TAG}`;
 export const STORE_PAGE = `https://github.com/${THEMES_REPO}`;
 const CACHE_KEY = 'iweb:themeStore';
-const CACHE_MS = 6 * 60 * 60 * 1000;
+const CACHE_MS = 10 * 60 * 1000;
 const MAX_INDEX_BYTES = 512 * 1024;
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const MAX_PREVIEW_BYTES = 3 * 1024 * 1024;
@@ -86,8 +86,24 @@ async function getJson(url, signal) {
   return res.json();
 }
 
+/** A response's bytes; `onProgress` hears how much of `total` has arrived (0 to 1). */
+async function readBytes(res, total, onProgress) {
+  if (!onProgress || !total || !res.body?.getReader) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+    onProgress(Math.min(1, size / total));
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 /** A release asset's bytes, no larger than `max`. */
-async function downloadAsset(asset, max, signal) {
+async function downloadAsset(asset, max, signal, onProgress) {
   if (asset.size && asset.size > max) throw new StoreError('TOO_BIG', 'This download is larger than allowed.');
   let res;
   try {
@@ -98,8 +114,9 @@ async function downloadAsset(asset, max, signal) {
     if (err?.name === 'AbortError') throw err;
     throw new StoreError('NETWORK', 'The download failed. Check your connection and try again.');
   }
-  if (!res?.ok) throw new StoreError('HTTP', `The download failed${res ? ` (HTTP ${res.status})` : ''}.`);
-  const buffer = await res.arrayBuffer();
+  signal?.throwIfAborted();
+  if (!res?.ok) throw new StoreError(res?.status === 404 ? 'GONE' : 'HTTP', `The download failed${res ? ` (HTTP ${res.status})` : ''}.`);
+  const buffer = await readBytes(res, asset.size, onProgress);
   if (buffer.byteLength > max) throw new StoreError('TOO_BIG', 'This download is larger than allowed.');
   return buffer;
 }
@@ -122,7 +139,7 @@ function writeCache(value) {
   }
 }
 
-/** The catalogue (cached for 6 hours unless `force`): { themes, updatedAt, checkedAt, assets }. */
+/** The catalogue (cached for 10 minutes unless `force`): { themes, updatedAt, checkedAt, assets }. */
 export async function loadStore({ force = false, signal } = {}) {
   const cached = readCache();
   if (!force && cached && Date.now() - cached.checkedAt < CACHE_MS) return cached;
@@ -159,25 +176,46 @@ export function updatesFor(store, installed) {
   });
 }
 
-const previewCache = new Map(); // asset name -> blob: URL (kept for the session)
+const previewCache = new Map(); // asset -> blob: URL (kept for the session)
 
 /** A preview image of a store entry as a blob: URL, or null. */
 export async function storePreviewUrl(store, name, signal) {
   if (!name || !store.assets[name]) return null;
-  if (previewCache.has(name)) return previewCache.get(name);
+  // By asset, not name: a theme's new version reuses its previews' names.
+  const key = store.assets[name].apiUrl || name;
+  if (previewCache.has(key)) return previewCache.get(key);
   const buffer = await downloadAsset(store.assets[name], MAX_PREVIEW_BYTES, signal);
   const type = {
     png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', svg: 'image/svg+xml',
   }[/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()] || 'image/jpeg';
   const url = URL.createObjectURL(new Blob([buffer], { type }));
-  previewCache.set(name, url);
+  previewCache.set(key, url);
   return url;
 }
 
-/** Downloads, checks and installs (or updates) a theme from the store. */
-export async function installFromStore(store, entry, { signal } = {}) {
+async function downloadAndInstall(store, entry, { signal, onProgress }) {
   const asset = store.assets[entry.zip];
-  if (!asset) throw new StoreError('NOT_FOUND', "This theme's download is missing from the store.");
-  const buffer = await downloadAsset(asset, Math.min(MAX_ZIP_BYTES, entry.size ? entry.size + 1024 : MAX_ZIP_BYTES), signal);
+  if (!asset) throw new StoreError('GONE', "This theme's download is missing from the store.");
+  const max = Math.min(MAX_ZIP_BYTES, entry.size ? entry.size + 1024 : MAX_ZIP_BYTES);
+  const buffer = await downloadAsset(asset, max, signal, onProgress);
+  signal?.throwIfAborted();
   return installTheme(buffer, { source: 'store', expectedSha256: entry.sha256, expect: { id: entry.id, version: entry.version } });
+}
+
+/**
+ * Downloads, checks and installs (or updates) a theme from the store. Publishing a theme
+ * removes its old download, so a catalogue read before that points at nothing: when the
+ * download is gone, the catalogue is read again and its current version installed, once.
+ */
+export async function installFromStore(store, entry, { signal, onProgress } = {}) {
+  try {
+    return await downloadAndInstall(store, entry, { signal, onProgress });
+  } catch (err) {
+    if (err?.code !== 'GONE') throw err;
+    const fresh = await loadStore({ force: true, signal });
+    const now = fresh.themes.find((t) => t.id === entry.id);
+    if (!now) throw new StoreError('NOT_FOUND', `${entry.name} is no longer in the Theme Store.`);
+    if (now.zip === entry.zip && fresh.assets[now.zip]?.apiUrl === store.assets[entry.zip]?.apiUrl) throw err;
+    return downloadAndInstall(fresh, now, { signal, onProgress });
+  }
 }
