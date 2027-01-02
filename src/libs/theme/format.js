@@ -12,6 +12,7 @@
 import { sanitizeCss } from './sanitizeCss.js';
 import { cleanPath, extOf } from './paths.js';
 import { SOUND_EVENTS } from './sounds.js';
+import { FONT_HOSTS, linkedFontUrl } from './linkedFonts.js';
 
 export { cleanPath };
 
@@ -136,13 +137,17 @@ export function validateManifest(raw, hasFile = () => true, { iwebVersion = null
     if (!isObject(f)) fail('BAD_MANIFEST', `theme.json: fonts[${i}] is not an object.`);
     const family = text(f.family, 60, `fonts[${i}].family`);
     if (!/^[\w .-]+$/.test(family)) fail('BAD_MANIFEST', `theme.json: fonts[${i}].family may only use letters, digits, spaces, dots and hyphens.`);
-    const src = cleanPath(f.src);
-    if (!src || !FONT.has(extOf(src)) || !hasFile(src)) fail('MISSING_FILE', `theme.json: font "${f.src}" isn't a font file in the package.`);
+    // A file in the package (src), or a link to one on a font host (url: linkedFonts.js).
+    const url = f.url == null ? null : linkedFontUrl(f.url);
+    const src = f.url == null ? cleanPath(f.src) : null;
+    if (f.url != null && f.src != null) fail('BAD_MANIFEST', `theme.json: fonts[${i}] has both "src" and "url"; use one.`);
+    if (f.url != null && !url) fail('BAD_MANIFEST', `theme.json: fonts[${i}].url must be an https link to a font file on ${FONT_HOSTS.join(', ')}.`);
+    if (!url && (!src || !FONT.has(extOf(src)) || !hasFile(src))) fail('MISSING_FILE', `theme.json: font "${f.src}" isn't a font file in the package.`);
     const weight = f.weight == null ? 'normal' : String(f.weight);
     if (!/^(normal|bold|[1-9]00( [1-9]00)?)$/.test(weight)) fail('BAD_MANIFEST', `theme.json: fonts[${i}].weight must be normal, bold or 100–900.`);
     const style = f.style == null ? 'normal' : String(f.style);
     if (!['normal', 'italic', 'oblique'].includes(style)) fail('BAD_MANIFEST', `theme.json: fonts[${i}].style must be normal or italic.`);
-    return { family, src, weight, style };
+    return url ? { family, url, weight, style } : { family, src, weight, style };
   });
 
   return {
@@ -268,13 +273,22 @@ export function validateTokens(raw, hasFile = () => true) {
     fail('BAD_TOKENS', 'tokens.json: "glassEffect" must be "on" or "off".');
   }
 
-  let wallpaper = null;
-  if (raw.wallpaper != null) {
-    wallpaper = cleanPath(raw.wallpaper);
-    if (!wallpaper || !WALLPAPER.has(extOf(wallpaper)) || !hasFile(wallpaper)) {
-      fail('MISSING_FILE', `tokens.json: wallpaper "${raw.wallpaper}" isn't a PNG, JPEG, WebP or AVIF image in the package.`);
+  if (raw.keyPrompts != null && typeof raw.keyPrompts !== 'boolean') fail('BAD_TOKENS', 'tokens.json: "keyPrompts" must be true or false.');
+
+  const wallpaperFile = (value) => {
+    const path = cleanPath(value);
+    if (!path || !WALLPAPER.has(extOf(path)) || !hasFile(path)) {
+      fail('MISSING_FILE', `tokens.json: wallpaper "${value}" isn't a PNG, JPEG, WebP or AVIF image in the package.`);
     }
-  }
+    return path;
+  };
+  // One wallpaper, or a list of them ({ src, name }); the first is the one iWeb offers.
+  if (raw.wallpapers != null && !Array.isArray(raw.wallpapers)) fail('BAD_TOKENS', 'tokens.json: "wallpapers" must be a list.');
+  const wallpapers = (raw.wallpapers || []).slice(0, 8).map((w, i) => {
+    if (!isObject(w)) fail('BAD_TOKENS', `tokens.json: wallpapers[${i}] must be { "src", "name" }.`);
+    return { src: wallpaperFile(w.src), name: text(w.name, 40, `wallpapers[${i}].name`) };
+  });
+  const wallpaper = raw.wallpaper != null ? wallpaperFile(raw.wallpaper) : wallpapers[0]?.src ?? null;
 
   return {
     tokens: tokenBlock(raw.tokens, 'tokens'),
@@ -287,6 +301,8 @@ export function validateTokens(raw, hasFile = () => true) {
     names,
     sounds,
     wallpaper,
+    wallpapers,
+    keyPrompts: raw.keyPrompts === true,
     glassEffect: raw.glassEffect === 'off' ? 'off' : 'on',
   };
 }
@@ -358,8 +374,9 @@ export async function readThemePackage(data, JSZip, { iwebVersion = null } = {})
     ({ css, removed } = sanitizeCss(source, { hasFile }));
   }
   // Keep only what the theme uses (the manifest, tokens and CSS were read above).
-  const used = new Set([...manifest.previews, ...manifest.fonts.map((f) => f.src), ...Object.values(tokens.icons)]);
+  const used = new Set([...manifest.previews, ...manifest.fonts.map((f) => f.src).filter(Boolean), ...Object.values(tokens.icons)]);
   if (tokens.wallpaper) used.add(tokens.wallpaper);
+  for (const w of tokens.wallpapers) used.add(w.src);
   for (const path of Object.values(tokens.sounds)) {
     if (files[path].bytes.byteLength > SOUND_BYTES) fail('TOO_BIG', `The sound "${path}" is larger than 1 MB; interface sounds should be short.`);
     used.add(path);

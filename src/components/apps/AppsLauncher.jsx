@@ -11,6 +11,7 @@ import '../../styles/apps-launcher.css';
 import { useAppName } from '../../libs/theme/names';
 import { openThemeStore } from '../../libs/theme/storeEvents';
 import { IWEB_LOGO } from '../../libs/theme/brand';
+import { usePanelOpen } from '../../libs/window/stage';
 // Apps, as in macOS 26 (it took Launchpad's place): every app and bookmark in a full-screen
 // grid over the blurred desktop, with a search field and All / Apps / Bookmarks. Opened from
 // the Dock's Apps icon, F4 or iWeb → Apps (the `apps:toggle` event). Type to filter, arrows
@@ -252,6 +253,8 @@ export default function AppsLauncher({ bookmarks, actions }) {
       clearTimeout(timer.current);
     };
   }, []);
+
+  usePanelOpen('apps', state === 'open');
 
   if (state === 'closed') return null;
   return <Launcher bookmarks={bookmarks} actions={actions} closing={state === 'closing'} onClose={() => closeRef.current()} />;

@@ -6,12 +6,14 @@ import {
   uninstallTheme,
   selectTheme,
   applyThemeWallpaper,
+  themeWallpaperUrls,
   useThemes,
 } from '../../libs/theme/engine';
 import { showAlert, showConfirm } from '../../libs/dialogs/dialogs';
 import { notify } from '../../libs/notifications/notifications';
 import { openThemeStore } from '../../libs/theme/storeEvents';
 import { themeSoundsPref } from '../../libs/theme/sounds';
+import { keyPromptsPref } from '../../libs/theme/keyPrompts';
 import { usePref } from '../../libs/prefs/storedPref';
 import '../../styles/settings-themes.css';
 
@@ -39,12 +41,43 @@ function Preview({ theme }) {
   return <div className="th-preview th-preview-none" aria-hidden="true">{theme.name.slice(0, 1)}</div>;
 }
 
+// A theme's wallpapers, when it has more than one: click one to use it.
+function Wallpapers({ theme }) {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    let made = [];
+    let live = true;
+    themeWallpaperUrls(theme.id).then((list) => {
+      made = list;
+      if (live) setItems(list);
+      else made.forEach((w) => w.url && URL.revokeObjectURL(w.url));
+    });
+    return () => {
+      live = false;
+      made.forEach((w) => w.url && URL.revokeObjectURL(w.url));
+    };
+  }, [theme.id, theme.updatedAt]);
+  const use = (src) => applyThemeWallpaper(theme.id, src)
+    .catch((err) => showAlert({ title: "The wallpaper couldn't be set", message: err?.message || String(err) }));
+  return (
+    <div className="th-walls" role="group" aria-label={`${theme.name} wallpapers`}>
+      {items.map((w) => (
+        <button key={w.src} type="button" className="th-wall" onClick={() => use(w.src)} title={`Use ${w.name}`}>
+          {w.url && <img src={w.url} alt="" draggable={false} />}
+          <span>{w.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const BUILT_IN = { id: BUILT_IN_THEME, name: 'iWeb', author: 'iWeb', version: '', description: "iWeb's own look.", appearance: 'both' };
 const APPEARANCE_NOTE = { dark: 'Dark only', light: 'Light only', both: '' };
 
 export default function ThemePicker() {
   const { installed, applied, missing } = useThemes();
   const soundsOn = usePref(themeSoundsPref);
+  const promptsOn = usePref(keyPromptsPref);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const themes = [BUILT_IN, ...installed];
@@ -137,7 +170,7 @@ export default function ThemePicker() {
             {current.id !== BUILT_IN_THEME && (
               <button type="button" className="settings-btn" onClick={() => remove(current)}>Remove</button>
             )}
-            {current.hasWallpaper && applied === current.id && (
+            {current.hasWallpaper && !(current.wallpapers?.length > 1) && applied === current.id && (
               <button type="button" className="settings-btn" onClick={() => applyThemeWallpaper(current.id)}>Use Wallpaper</button>
             )}
             <button
@@ -150,6 +183,21 @@ export default function ThemePicker() {
             </button>
           </div>
         </div>
+
+        {current.wallpapers?.length > 1 && applied === current.id && <Wallpapers theme={current} />}
+
+        {installed.find((t) => t.id === applied)?.hasKeyPrompts && (
+          <div className="settings-row th-sounds">
+            <label className="settings-label" htmlFor="theme-key-prompts">Key prompts</label>
+            <input
+              id="theme-key-prompts"
+              type="checkbox"
+              className="settings-switch"
+              checked={promptsOn}
+              onChange={(e) => keyPromptsPref.set(e.target.checked)}
+            />
+          </div>
+        )}
 
         {installed.find((t) => t.id === applied)?.hasSounds && (
           <div className="settings-row th-sounds">
@@ -166,7 +214,7 @@ export default function ThemePicker() {
 
         <div className="settings-row th-install">
           <span className="settings-row-hint th-install-hint">
-            Themes change iWeb's fonts, colours, icons, glass and more. They're data only: they can't run code or load anything from the internet.
+            Themes change iWeb's fonts, colours, icons, glass and more. They're data only: they can't run code, and the only thing they may download is a font, once.
           </span>
           <input
             ref={fileRef}

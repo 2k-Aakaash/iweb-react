@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import GlassSurface from '../glass/GlassSurface';
 import { answer, useFrontDialog } from '../../libs/dialogs/dialogs';
+import { usePanelOpen } from '../../libs/window/stage';
 import '../../styles/mac-alert.css';
 
 import { IWEB_LOGO } from '../../libs/theme/brand';
@@ -13,6 +14,7 @@ const IWEB_ICON = IWEB_LOGO;
 export default function DialogHost() {
   const dialog = useFrontDialog();
   const mainRef = useRef(null);
+  usePanelOpen('dialog', Boolean(dialog));
 
   useEffect(() => {
     if (!dialog) return undefined;

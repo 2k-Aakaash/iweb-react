@@ -28,6 +28,7 @@ import DesktopItem from './components/desktop/DesktopItem';
 import EditWidgetsLayer from './components/desktop/EditWidgetsLayer';
 import ContextMenu from './components/desktop/ContextMenu';
 import MenuBar from './components/menubar/MenuBar';
+import Stage from './components/desktop/Stage';
 import { snapToSlots, useDesktop } from './libs/desktop/layoutStore';
 import { setDesktopTopInset } from './libs/desktop/layout';
 import { desktopInsetFor, useMenubarMode } from './libs/menubar/menubarPrefs';
@@ -354,6 +355,8 @@ export default function App() {
       <AppsLauncher bookmarks={bookmarks} actions={desktopActions} />
       {/* macOS alerts (libs/dialogs/dialogs.js) in place of the browser's alert() / confirm() */}
       <DialogHost />
+      {/* What's in front (data-iw-stage, for themes) and a theme's key prompts */}
+      <Stage onSpotlight={desktopActions.openSpotlight} />
 
       {/* 1. Dynamic Island & Music System */}
       <Music 

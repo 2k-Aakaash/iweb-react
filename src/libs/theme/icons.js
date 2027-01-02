@@ -11,3 +11,6 @@ export const themedIcons = createOverrides();
 // and for Light: { dark: { window: {...} }, light: { ... }, off }. `off`: no glass at all
 // (no blur or refraction); surfaces show only the theme's --glass-tint material.
 export const themedGlass = createOverrides();
+
+// Small switches a theme sets: { keyPrompts } (components/desktop/Stage.jsx).
+export const themedOptions = createOverrides();

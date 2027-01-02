@@ -242,6 +242,11 @@ input[type="checkbox"]:checked + label > span:before {
   font-family: var(--iw-font-heavy);
 }
 
+.clock-part {
+  font-family: inherit; /* the clock's own font, not every element's default */
+  white-space: pre;
+}
+
 .clock-container {
   display: flex;
   justify-content: center;

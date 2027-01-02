@@ -11,6 +11,7 @@ import { MarketAnswer } from './MarketAnswer';
 import GlassSurface from '../../components/glass/GlassSurface';
 import '../styles/search.css';
 import { showConfirm } from '../../libs/dialogs/dialogs';
+import { usePanelOpen } from '../../libs/window/stage';
 
 // Layout after macOS 26 Spotlight: a large field with the top hit hinted after the typed text,
 // a row of category chips, and results with an icon, a title and a subtitle naming the source.
@@ -91,6 +92,7 @@ function ResultRow({ index, style, items, answerOffset, selectedIndex, query, on
 }
 
 export const SearchResult = ({ isOpen, onClose }) => {
+  usePanelOpen('spotlight', isOpen);
   const {
     query,
     setQuery,

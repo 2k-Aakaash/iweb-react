@@ -6,7 +6,7 @@ import { useGlassFill } from '../libs/clock/clockGlass';
 // (the default, as on the iOS 26 Lock Screen) its digits are frosted glass over the
 // wallpaper: libs/clock/clockGlass.js fills them, desktop.css and the filter below light them.
 export default function Clock({ clockFont }) {
-  const [time, setTime] = useState(formatTime(new Date()));
+  const [[digits, period], setTime] = useState(() => formatTime(new Date()));
   const glass = useClockStyle() === 'glass';
   const timeRef = useRef(null);
   useGlassFill(timeRef, glass);
@@ -17,12 +17,13 @@ export default function Clock({ clockFont }) {
     let period = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12 || 12;
     minutes = minutes < 10 ? `0${minutes}` : minutes;
-    return `${hours}:${minutes} ${period}`;
+    return [`${hours}:${minutes}`, ` ${period}`];
   }
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setTime(formatTime(new Date()));
+      const next = formatTime(new Date());
+      setTime((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next));
     }, 1000);
 
     return () => clearInterval(timer);
@@ -37,7 +38,9 @@ export default function Clock({ clockFont }) {
         className={`clock-time${glass ? ' is-glass' : ''}`}
         style={{ fontFamily: clockFont || 'inherit' }}
       >
-        {time}
+        {/* In parts, so a theme can set AM/PM its own way (docs/THEMES.md). */}
+        <span className="clock-part" data-iw-part="time">{digits}</span>
+        <span className="clock-part" data-iw-part="period">{period}</span>
       </span>
       {glass && <ClockGlassFilter />}
     </div>

@@ -1,0 +1,71 @@
+/* Key prompts (components/desktop/Stage.jsx), shown by themes that ask for them. A theme
+   styles them through [data-iw="key-prompts"]. */
+.kp {
+  position: fixed;
+  right: 24px;
+  bottom: 14px;
+  z-index: 100850; /* over windows, Apps and alerts: it names the keys for what is in front */
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: kp-in 0.25s var(--iw-ease-out) 0.1s both;
+}
+
+.kp.is-covered {
+  visibility: hidden;
+}
+
+.kp-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+}
+
+button.kp-item {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.kp-label {
+  margin-right: 2px;
+}
+
+.kp-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-size: 11px;
+  text-shadow: none;
+}
+
+@keyframes kp-in {
+  from { opacity: 0; }
+}
+
+/* The Dock needs the whole width on a small screen. */
+@media (max-width: 1000px) {
+  .kp { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kp { animation: none; }
+}

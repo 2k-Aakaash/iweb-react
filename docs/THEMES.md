@@ -4,9 +4,9 @@ A theme changes how iWeb looks and sounds: fonts, colours, corners, glass, icons
 names, the wallpaper, interface sounds and any styling you add. People install themes from
 the **Theme Store**, or from a file in **Settings → Appearance → Theme → Install from File…**.
 
-Themes are **data only**. A theme can't run code or load anything from the internet, and
-iWeb checks every file before installing it. That keeps themes safe to share, and it's
-required for a Chrome extension.
+Themes are **data only**. A theme can't run code, and iWeb checks every file before
+installing it. The one thing a theme may fetch is a font, which iWeb downloads once, when the
+theme is installed. That keeps themes safe to share, and it's required for a Chrome extension.
 
 ## Quick start
 
@@ -74,7 +74,22 @@ Only files the theme refers to are kept.
 | `minIweb` | Optional. The oldest iWeb version the theme works with. |
 | `appearance` | `dark`, `light` or `both`. A theme for one appearance keeps iWeb in it while it's in use. |
 | `preview` | Optional. Up to 6 images, the first used as the theme's card. Use 16:10, at least 1280×800. |
-| `fonts` | Optional. Up to 12. `weight` is `normal`, `bold` or 100–900; `style` is `normal` or `italic`. iWeb loads them before the desktop appears. |
+| `fonts` | Optional. Up to 12. `weight` is `normal`, `bold` or 100–900; `style` is `normal` or `italic`. iWeb loads them before the desktop appears. Each has a `src` in the package or a `url` (below). |
+
+**Linked fonts.** When a font's licence lets you use it but not pack it in a zip, give its
+address instead of a file:
+
+```json
+{ "family": "Paper Poster", "url": "https://ik.imagekit.io/you/poster.woff2", "weight": "400" }
+```
+
+- The address must be `https` on `fonts.cdnfonts.com`, `fonts.gstatic.com`,
+  `cdn.jsdelivr.net` or `ik.imagekit.io`, and lead straight to a `.woff2`, `.woff`, `.ttf` or
+  `.otf` file under 2 MB.
+- iWeb downloads it when the theme is installed and keeps it, so the theme works offline.
+  If the download fails, the theme still installs and iWeb tries again at each start.
+- Always name a packed font after it: `"Paper Poster", "Paper Serif", Georgia, serif`.
+- Check that the licence covers use on a website. Being on a font site doesn't mean it does.
 
 ### tokens.json
 
@@ -118,6 +133,12 @@ Every key is optional:
   and Apps all follow.
 - **`wallpaper`**: a PNG, JPEG, WebP or AVIF image. When someone uses the theme, iWeb offers
   to add it to their wallpapers.
+- **`wallpapers`**: up to 8 of them instead, as `[{ "src": "wallpapers/plains.jpg", "name":
+  "Plains" }]`. The first is the one iWeb offers; the rest are in Settings → Appearance →
+  Theme. Needs iWeb 3.10.
+- **`keyPrompts`**: `true` shows the keys that work right now at the bottom right (Back `Esc`),
+  as games do. Style them through `[data-iw="key-prompts"]`. People can turn them off in
+  Settings, and they're hidden on small screens. Needs iWeb 3.10.
 - **`sounds`**: short sounds for `open`, `close`, `minimize` and `notification`, under 1 MB
   each (well under a second is best). People can turn theme sounds off in Settings.
 
@@ -188,7 +209,10 @@ Defined in [`src/styles/tokens.css`](../src/styles/tokens.css) with iWeb's own v
 | `[data-iw="notification-center"]`, `[data-iw="notification"]` | Notification Center, one notification |
 | `[data-iw="apps"]` | The Apps launcher |
 | `[data-iw="widget"]`, `[data-iw="desktop-item"]` | A desktop widget, another desktop item (`data-desktop-item` holds its id) |
-| `[data-iw="clock"]` | The clock |
+| `[data-iw="clock"]` | The clock. `[data-iw-part="time"]` and `[data-iw-part="period"]` inside it are the digits and AM/PM |
+| `[data-iw="key-prompts"]` | The key prompts (`keyPrompts` in tokens.json): `.kp-item`, `.kp-label`, `.kp-key` |
+| `html[data-iw-stage]` | What's in front: `desktop`, `window`, or `panel` (Spotlight, Apps, Control Center, Notification Center, Edit Widgets, an alert). Use it to change the desktop behind an open window |
+| `html[data-iw-front]` | Which one: an app's id, or `spotlight apps control-center notification-center edit-widgets dialog add-app`. Not set on the desktop |
 | `html[data-theme="<id>"]` | Set while your theme is in use |
 | `html[data-appearance="light"]` | Light appearance |
 

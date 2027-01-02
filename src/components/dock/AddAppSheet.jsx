@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import GlassSurface from '../glass/GlassSurface';
+import { usePanelOpen } from '../../libs/window/stage';
 import '../../styles/mac-alert.css';
 
 import { IWEB_LOGO } from '../../libs/theme/brand';
@@ -14,6 +15,7 @@ export default function AddAppSheet({ onAdd, onClose }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const nameRef = useRef(null);
+  usePanelOpen('add-app', true);
 
   useEffect(() => {
     nameRef.current?.focus({ preventScroll: true });

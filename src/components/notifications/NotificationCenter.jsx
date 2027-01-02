@@ -21,6 +21,7 @@ import { dayKey } from '../../libs/notes/tasks';
 import { formatRemaining, isRunning, remainingAt, useTicker, useTimer } from '../../libs/controlcenter/timer';
 import { openNotes } from '../../libs/notes/notesEvents';
 import CalendarWidget from './CalendarWidget';
+import { usePanelOpen } from '../../libs/window/stage';
 import '../../styles/notification-center.css';
 
 // Notification Center, as in macOS 26: the menu bar clock opens it at the right of the screen,
@@ -274,6 +275,7 @@ export default function NotificationCenter() {
   }, []);
 
   const open = state === 'open';
+  usePanelOpen('notification-center', open);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(NC_STATE, { detail: { open } }));
     if (!open) return undefined;

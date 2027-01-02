@@ -12,7 +12,8 @@ import { useSyncExternalStore } from 'react';
 import { createStoredPref } from '../prefs/storedPref.js';
 import { extendBootCap, markBootReady } from '../boot/bootReveal.js';
 import { setAppearanceLock } from '../appearance/appearance.js';
-import { themedGlass, themedIcons } from './icons.js';
+import { themedGlass, themedIcons, themedOptions } from './icons.js';
+import { fetchLinkedFonts, missingLinkedFonts } from './linkedFonts.js';
 import { themedNames } from './names.js';
 import { resetSounds, themedSounds } from './sounds.js';
 import { deleteTheme, getTheme, listThemes, putTheme } from './themeStore.js';
@@ -55,6 +56,8 @@ export const summarize = (record) => ({
   source: record.source,
   sha256: record.sha256 || null,
   hasWallpaper: Boolean(record.tokens?.wallpaper),
+  wallpapers: record.tokens?.wallpapers || [],
+  hasKeyPrompts: Boolean(record.tokens?.keyPrompts),
   hasSounds: Object.keys(record.tokens?.sounds || {}).length > 0,
   removed: record.removed || [],
   installedAt: record.installedAt,
@@ -131,6 +134,7 @@ function teardown() {
   themedNames.set({});
   themedGlass.set({});
   themedSounds.set({});
+  themedOptions.set({});
   resetSounds();
   setAppearanceLock(null);
   current = { id: BUILT_IN_THEME, urls: [], fonts: [] };
@@ -155,20 +159,23 @@ async function applyRecord(record) {
   // Everything is prepared first, then swapped in at once (no half-themed frame).
   const urls = {};
   for (const [path, blob] of Object.entries(record.files || {})) urls[path] = URL.createObjectURL(blob);
+  const linked = {};
+  for (const [link, blob] of Object.entries(record.linked || {})) linked[link] = URL.createObjectURL(blob);
+  const fontUrl = (f) => (f.url ? linked[f.url] : urls[f.src]);
   const fonts = record.manifest.fonts
-    .filter((f) => urls[f.src])
-    .map((f) => new FontFace(f.family, `url("${urls[f.src]}")`, { weight: f.weight, style: f.style }));
+    .filter(fontUrl)
+    .map((f) => new FontFace(f.family, `url("${fontUrl(f)}")`, { weight: f.weight, style: f.style }));
   fonts.forEach((face) => document.fonts.add(face));
   await loadFonts(fonts);
   if (seq !== applySeq) {
     // A newer theme was chosen meanwhile.
-    Object.values(urls).forEach((u) => URL.revokeObjectURL(u));
+    [...Object.values(urls), ...Object.values(linked)].forEach((u) => URL.revokeObjectURL(u));
     fonts.forEach((face) => document.fonts.delete(face));
     return;
   }
 
   teardown();
-  current = { id: record.id, urls: Object.values(urls), fonts };
+  current = { id: record.id, urls: [...Object.values(urls), ...Object.values(linked)], fonts };
   root.dataset.theme = record.id;
   styleEl('iweb-theme-tokens').textContent = tokenCss(record.id, record.tokens);
   styleEl('iweb-theme-skin').textContent = (record.css || '').replace(
@@ -183,6 +190,7 @@ async function applyRecord(record) {
   const sounds = {};
   for (const [event, path] of Object.entries(record.tokens.sounds || {})) if (urls[path]) sounds[event] = urls[path];
   themedSounds.set(sounds);
+  themedOptions.set({ keyPrompts: Boolean(record.tokens.keyPrompts) });
   setAppearanceLock(record.manifest.appearance === 'both' ? null : record.manifest.appearance);
   setState({ applied: record.id });
 }
@@ -208,6 +216,22 @@ async function applyActive() {
   }
   setState({ missing: null });
   await applyRecord(record);
+  if (missingLinkedFonts(record)) retryLinkedFonts(record);
+}
+
+// A linked font that couldn't be downloaded when the theme was installed: tried once more
+// each time iWeb starts, in the background.
+const retried = new Set();
+async function retryLinkedFonts(record) {
+  const key = `${record.id}@${record.updatedAt}`;
+  if (retried.has(key)) return;
+  retried.add(key);
+  const linked = await fetchLinkedFonts(record.manifest, record.linked);
+  if (Object.keys(linked).length === Object.keys(record.linked || {}).length) return;
+  const latest = await getTheme(record.id).catch(() => null);
+  if (latest?.updatedAt !== record.updatedAt) return; // updated or removed meanwhile
+  await putTheme({ ...latest, linked });
+  if (activeThemePref.get() === record.id) await applyRecord({ ...latest, linked });
 }
 
 let started = false;
@@ -281,6 +305,7 @@ export async function installTheme(data, { source = 'file', expectedSha256 = nul
     css: pkg.css,
     removed: pkg.removed,
     files,
+    linked: await fetchLinkedFonts(pkg.manifest, existing?.linked),
     source,
     sha256,
     installedAt: existing?.installedAt || now,
@@ -313,20 +338,32 @@ export async function themePreviewUrl(id) {
   return path && record.files[path] ? URL.createObjectURL(record.files[path]) : null;
 }
 
+/** A small picture of each of a theme's wallpapers, as blob: URLs (the caller revokes them). */
+export async function themeWallpaperUrls(id) {
+  const record = await getTheme(id).catch(() => null);
+  return Promise.all((record?.tokens?.wallpapers || []).map(async ({ src, name }) => {
+    const blob = record.files[src];
+    const thumb = blob && await makeThumbnail(blob).catch(() => null);
+    return { src, name, url: blob ? URL.createObjectURL(thumb || blob) : null };
+  }));
+}
+
 /**
- * Adds a theme's wallpaper to the wallpaper library (once: matched by content) and shows it.
+ * Adds a theme's wallpaper (`src`: one of its list; the theme's first without it) to the
+ * wallpaper library (once: matched by content) and shows it.
  * It's then an ordinary wallpaper: it stays if the theme is removed.
  */
-export async function applyThemeWallpaper(id) {
+export async function applyThemeWallpaper(id, src = null) {
   const record = await getTheme(id);
-  const path = record?.tokens?.wallpaper;
+  const own = record?.tokens?.wallpapers?.find((w) => w.src === (src || record.tokens.wallpaper));
+  const path = src ? own?.src : record?.tokens?.wallpaper;
   const blob = path && record.files[path];
   if (!blob) return false;
   const hash = await blobHash(blob);
   let localId = await findLocalByHash(hash); // the id of the same image, if it's there
   if (localId == null) {
     const thumb = await makeThumbnail(blob).catch(() => null);
-    localId = await addLocalRecord({ blob, thumb, name: `${record.manifest.name} wallpaper`, type: blob.type, size: blob.size, hash });
+    localId = await addLocalRecord({ blob, thumb, name: own ? `${record.manifest.name}: ${own.name}` : `${record.manifest.name} wallpaper`, type: blob.type, size: blob.size, hash });
     broadcast('library-changed');
   }
   setActiveWallpaper({ source: 'local', id: localId });

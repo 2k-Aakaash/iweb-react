@@ -7,6 +7,7 @@ import { controlsPref } from '../../libs/controlcenter/ccPrefs';
 import { usePref } from '../../libs/prefs/storedPref';
 import { captureScreenshot } from '../../libs/controlcenter/screenshot';
 import { getController, useWindows } from '../../libs/window/windowRegistry';
+import { usePanelOpen } from '../../libs/window/stage';
 import { setEditing } from '../../libs/desktop/layoutStore';
 import '../../styles/controlcenter.css';
 
@@ -25,6 +26,7 @@ export default function ControlCenter({ initialView = 'grid', closing = false, o
   const [dragId, setDragId] = useState(null);
   const shown = usePref(controlsPref);
   const { windows } = useWindows();
+  usePanelOpen('control-center', !closing);
   const panelRef = useRef(null);
   const backdropRef = useRef(null);
 

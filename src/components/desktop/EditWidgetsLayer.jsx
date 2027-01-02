@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { ITEMS, addableItems } from '../../libs/desktop/layout';
 import { resetLayout, setEditing, showOnDesktop, useDesktop } from '../../libs/desktop/layoutStore';
 import { useGuides } from '../../libs/desktop/guides';
+import { usePanelOpen } from '../../libs/window/stage';
 import '../../styles/desktop.css';
 
 // Edit Widgets mode around the movable items: a dimmed backdrop (click it to finish), the
@@ -10,6 +11,7 @@ import '../../styles/desktop.css';
 export default function EditWidgetsLayer() {
   const { layout, editing } = useDesktop();
   const guides = useGuides();
+  usePanelOpen('edit-widgets', editing);
 
   useEffect(() => {
     if (!editing) return undefined;
