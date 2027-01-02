@@ -5,11 +5,12 @@ import { proxyMarket } from './api/_marketProxy.js'
 import { proxyFavicon } from './api/_faviconProxy.js'
 import { proxyNews } from './api/_newsProxy.js'
 import { proxyMusic } from './api/_musicProxy.js'
+import { proxyThemes, sendThemes } from './api/_themesProxy.js'
 import { clientIp, handleCallback, handleCreator, readJsonBody } from './api/_creatorProxy.js'
 import lightAppearance from './scripts/postcss-light-appearance.mjs'
 import accentColors from './scripts/postcss-accent.mjs'
 
-// Serves /api/unsplash, /api/market, /api/favicon, /api/news, /api/music and /api/creator during `npm run dev` with the
+// Serves /api/unsplash, /api/market, /api/favicon, /api/news, /api/music, /api/themes and /api/creator during `npm run dev` with the
 // same logic as the Vercel functions, reading the server-only keys (UNSPLASH_ACCESS_KEY, the
 // Creator widgets' OAuth settings) from .env.
 function apiDevProxy(accessKey, env) {
@@ -40,6 +41,10 @@ function apiDevProxy(accessKey, env) {
         const query = new URL(req.url, 'http://localhost').searchParams
         const result = await proxyMusic(query, env.JAMENDO_CLIENT_ID)
         res.writeHead(result.status, result.headers).end(result.body)
+      })
+      server.middlewares.use('/api/themes', async (req, res) => {
+        const query = new URL(req.url, 'http://localhost').searchParams
+        await sendThemes(await proxyThemes(query), res)
       })
       server.middlewares.use('/api/creator-callback', (req, res) => {
         const result = handleCallback(new URL(req.url, 'http://localhost').searchParams)

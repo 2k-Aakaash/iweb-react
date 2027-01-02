@@ -11,6 +11,7 @@
 // (engine.installTheme).
 import { BUILT_IN_THEME, installTheme } from './engine.js';
 import { compareVersionsLite as newer } from './versions.js';
+import { apiUrl } from '../apiBase.js';
 
 export const THEMES_REPO = import.meta.env.VITE_IWEB_THEMES_REPO || '2k-Aakaash/iweb-themes';
 export const STORE_TAG = 'store';
@@ -102,14 +103,27 @@ async function readBytes(res, total, onProgress) {
   return new Blob(chunks).arrayBuffer();
 }
 
+// A web page can't read GitHub's downloads (no CORS headers), so the website asks iWeb's server
+// for them (api/_themesProxy.js). The extension is allowed to, and goes straight to GitHub.
+const onWebsite = () => typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+
+function serverUrl(asset) {
+  const url = apiUrl('/api/themes');
+  url.searchParams.set('file', asset.url.split('/').pop());
+  const id = asset.apiUrl?.split('/').pop();
+  if (id) url.searchParams.set('v', id); // a new upload is a new address
+  return url.href;
+}
+
 /** A release asset's bytes, no larger than `max`. */
 async function downloadAsset(asset, max, signal, onProgress) {
   if (asset.size && asset.size > max) throw new StoreError('TOO_BIG', 'This download is larger than allowed.');
   let res;
   try {
-    // The direct download (allowed for the extension); the API's asset endpoint otherwise.
-    res = await fetch(asset.url, { cache: 'no-store', signal }).catch(() => null);
-    if (!res?.ok && asset.apiUrl) res = await fetch(asset.apiUrl, { headers: { Accept: 'application/octet-stream' }, cache: 'no-store', signal });
+    // The direct download, or the API's asset endpoint if that fails.
+    const web = onWebsite();
+    res = await fetch(web ? serverUrl(asset) : asset.url, { cache: 'no-store', signal }).catch(() => null);
+    if (!res?.ok && asset.apiUrl && !web) res = await fetch(asset.apiUrl, { headers: { Accept: 'application/octet-stream' }, cache: 'no-store', signal });
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     throw new StoreError('NETWORK', 'The download failed. Check your connection and try again.');

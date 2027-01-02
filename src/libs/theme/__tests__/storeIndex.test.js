@@ -88,6 +88,14 @@ describe('installFromStore', () => {
     expect(installTheme).toHaveBeenCalledTimes(1);
   });
 
+  it('asks iWeb\'s server on the website, where GitHub can\'t be read', async () => {
+    vi.stubGlobal('location', new URL('https://iweb.test/'));
+    const fetch = vi.fn(async () => new Response('zip!'));
+    vi.stubGlobal('fetch', fetch);
+    await installFromStore(saved(), entry());
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://iweb.test/api/themes?file=paper-ink-1.2.0.zip&v=1']);
+  });
+
   it('says so when the theme has left the store', async () => {
     online([], []);
     await expect(installFromStore(saved(), entry())).rejects.toMatchObject({ code: 'NOT_FOUND' });
