@@ -32,8 +32,9 @@ startAccent()
 startClockFont()
 // The user's own font for a theme's titles.
 startTitleFont()
-// The theme in use (libs/theme): applied before the desktop is revealed.
-startTheme()
+// The theme in use (libs/theme): in place before React draws anything, so iWeb's own look is
+// never drawn first. null with iWeb's own look: nothing to wait for.
+const themed = startTheme()
 // Its interface sounds, and the user's own in their place.
 startUiSounds()
 startOwnSounds()
@@ -48,8 +49,10 @@ if ('serviceWorker' in navigator && !window.chrome?.runtime?.id) {
   });
 }
 
-createRoot(document.getElementById('root')).render(
+const render = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
+if (themed) themed.then(render)
+else render()

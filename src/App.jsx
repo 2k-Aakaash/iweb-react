@@ -6,6 +6,7 @@ import DesktopModes from './components/controlcenter/DesktopModes';
 import { hasFontFace, storedClockFont } from './libs/fonts/clockFontBoot';
 import TimerBubble from './components/controlcenter/TimerBubble';
 import { markBootReady } from './libs/boot/bootReveal';
+import { themedGlass } from './libs/theme/icons';
 import Dock from './components/Dock';
 import SmartStack from './components/widgets/SmartStack';
 import { STACK_WIDGETS } from './components/widgets/stackWidgets';
@@ -237,7 +238,9 @@ export default function App() {
       loadSpotlight().catch(() => {});
       loadSettings().catch(() => {});
       preloadNotes().catch(() => {});
-      // The windows' glass, prepared so a window's first open paints it at once.
+      // The windows' glass, prepared so a window's first open paints it at once (a theme may
+      // have none).
+      if (themedGlass.get('off')) return;
       Promise.all([import('./components/glass/staticGlass'), import('./components/glass/glassPresets')])
         .then(([glass, presets]) => glass.warmStaticGlass([presets.STATIC_PRESETS.window, presets.LIGHT_STATIC_PRESETS.window]))
         .catch(() => {});

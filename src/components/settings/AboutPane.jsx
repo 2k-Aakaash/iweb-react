@@ -125,7 +125,7 @@ export default function AboutPane({ customName }) {
       <div className="settings-group-card-title">Software Update</div>
       <SoftwareUpdate />
 
-      <p className="about-footer">© {new Date().getFullYear()} 2K Aakaash. All data stays in this browser.</p>
+      <p className="about-footer">© {new Date().getFullYear()} iWeb. All data stays in this browser.</p>
     </div>
   );
 }

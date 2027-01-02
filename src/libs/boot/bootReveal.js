@@ -5,18 +5,22 @@
 //
 // The veil lifts once the app has rendered ('app'), the wallpaper is painted ('wallpaper') and
 // the glass of the surfaces on screen at start (the Dock, the search bar, the menu bar) has
-// rendered ('glass') and the theme in use is applied ('theme', libs/theme/engine.js), plus two
-// frames; so the desktop is revealed with its glass and theme already in
+// rendered ('glass') and the theme in use is applied with its fonts and pictures ready ('theme',
+// libs/theme/engine.js), plus two frames; so the desktop is revealed with its glass and theme already in
 // place. It never waits longer than CAP_MS, so a slow wallpaper, storage or GPU can't hold up
 // the desktop.
 
 const CAP_MS = 600; // after the app's code starts
 const pending = new Set(['app', 'wallpaper', 'glass', 'theme']);
 let revealed = false;
+const later = []; // work for after the reveal (afterReveal)
+
+const whenIdle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 200));
 
 function reveal() {
   if (revealed) return;
   revealed = true;
+  later.splice(0).forEach(whenIdle);
   const veil = document.getElementById('boot-veil');
   if (!veil) return;
   veil.classList.add('is-gone');
@@ -29,7 +33,13 @@ function reveal() {
 /** Has the start-up veil lifted (or begun to)? */
 export const bootRevealed = () => revealed;
 
-/** A part of the start-up is ready ('app', 'wallpaper', 'glass'); the last one lifts the veil. */
+/** Runs `fn` once the desktop is shown and the browser is idle: what the first screen doesn't need. */
+export function afterReveal(fn) {
+  if (revealed) whenIdle(fn);
+  else later.push(fn);
+}
+
+/** A part of the start-up is ready ('app', 'wallpaper', 'glass', 'theme'); the last one lifts the veil. */
 export function markBootReady(part) {
   if (revealed || !pending.delete(part) || pending.size) return;
   // Two frames for the glass surfaces to measure and paint behind the veil.

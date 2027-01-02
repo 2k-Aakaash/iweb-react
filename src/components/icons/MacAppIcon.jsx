@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { themedIcons } from '../../libs/theme/icons';
+import { isPictureReady } from '../../libs/theme/pictures';
 import '../../styles/mac-app-icon.css';
 
 // macOS 26 app icons, hosted on ImageKit (iweb-icons/). Each SVG is the full 1024px icon
@@ -21,8 +22,9 @@ const MAC_APP_ICONS = {
 
 /**
  * An app icon: the theme's icon for `name` (libs/theme/icons.js), shown whole, or the macOS
- * icon cropped to its rounded tile. `fallback` shows until the image has loaded, and stays if
- * it can't load (offline) or there's no image for `name`.
+ * icon cropped to its rounded tile. `fallback` shows until the macOS icon has loaded, and stays
+ * if the image can't load (offline) or there's none for `name`. A theme's icon is already on
+ * this device, so nothing stands in for it.
  */
 export default function MacAppIcon({ name, className = '', fallback = null }) {
   const themed = themedIcons.use()[name];
@@ -30,10 +32,10 @@ export default function MacAppIcon({ name, className = '', fallback = null }) {
   // Per image, so a new theme's icon starts hidden again until it has loaded.
   const [loaded, setLoaded] = useState(null);
   const [failed, setFailed] = useState(null);
-  const state = loaded === src ? 'loaded' : failed === src ? 'failed' : 'loading';
+  const state = loaded === src || (themed && isPictureReady(src)) ? 'loaded' : failed === src ? 'failed' : 'loading';
   return (
     <span className={`mac-app-icon${themed ? ' is-themed' : ''} ${className}`}>
-      {state !== 'loaded' && fallback}
+      {(state === 'failed' || (state === 'loading' && !themed)) && fallback}
       {src && state !== 'failed' && (
         <img
           key={src}

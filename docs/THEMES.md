@@ -179,6 +179,9 @@ change between versions. Two tips:
 - **Specificity.** Some of iWeb's own rules use `!important`. Use it too when a property
   doesn't take.
 
+The desktop waits for every picture `skin.css` uses (up to a second) before it appears, so keep
+textures small: a tile of 512 to 1024 px, compressed.
+
 ## Design tokens
 
 Defined in [`src/styles/tokens.css`](../src/styles/tokens.css) with iWeb's own values. In

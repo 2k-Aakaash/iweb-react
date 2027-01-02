@@ -6,15 +6,19 @@
 //   its package files as blob: URLs, the fonts (loaded before the desktop is revealed), the
 //   icons, app names and glass looks (libs/theme registries), and the appearance lock for a
 //   theme made for Dark or Light only.
-// The start-up veil waits for the theme ('theme' in bootReveal.js), so it never flashes
-// iWeb's own look first.
+// At start-up the theme goes first: it's put in place before React draws the desktop (main.jsx),
+// and the veil ('theme' in bootReveal.js) waits for its fonts, textures and app icons, so
+// iWeb's own look is never drawn. What the first screen doesn't show (the sounds, the icons of
+// the Settings panes, the list of installed themes) comes after the reveal; previews and
+// wallpapers only when something asks for them.
 import { useSyncExternalStore } from 'react';
 import { createStoredPref } from '../prefs/storedPref.js';
-import { extendBootCap, markBootReady } from '../boot/bootReveal.js';
+import { afterReveal, extendBootCap, markBootReady } from '../boot/bootReveal.js';
 import { setAppearanceLock } from '../appearance/appearance.js';
 import { themedGlass, themedIcons, themedOptions } from './icons.js';
 import { fetchLinkedFonts, missingLinkedFonts } from './linkedFonts.js';
 import { themedNames } from './names.js';
+import { forgetPictures, preparePictures, releasePictures, skinPictures } from './pictures.js';
 import { resetSounds, themedSounds } from './sounds.js';
 import { deleteTheme, getTheme, listThemes, putTheme } from './themeStore.js';
 import { CURRENT_VERSION } from '../updater/updater.js';
@@ -26,6 +30,7 @@ import { broadcast } from '../wallpaper/sync.js';
 export const BUILT_IN_THEME = 'iweb'; // also in format.js (kept apart: that one loads PostCSS)
 const ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const FONT_WAIT_MS = 1500;
+const FIRST_WAIT_MS = 500; // how long React waits for the theme's record (storage is slow or blocked)
 
 export const activeThemePref = createStoredPref({
   key: 'theme_active',
@@ -42,8 +47,10 @@ function setState(patch) {
   state = { ...state, ...patch };
   for (const cb of [...listeners]) cb();
 }
+let listed = false; // the installed themes are read after the reveal, or when first shown
 const subscribe = (cb) => {
   listeners.add(cb);
+  if (!listed) refreshList();
   return () => listeners.delete(cb);
 };
 /** { installed: [summary], applied: id, missing: id | null, ready } */
@@ -66,6 +73,7 @@ export const summarize = (record) => ({
 });
 
 async function refreshList() {
+  listed = true;
   const records = await listThemes().catch(() => []);
   setState({ installed: records.map(summarize).sort((a, b) => a.name.localeCompare(b.name)) });
   return records;
@@ -137,6 +145,7 @@ function teardown() {
   themedSounds.set({});
   themedOptions.set({});
   resetSounds();
+  forgetPictures(current.urls);
   setAppearanceLock(null);
   current = { id: BUILT_IN_THEME, urls: [], fonts: [] };
 }
@@ -146,8 +155,14 @@ async function loadFonts(faces) {
   await Promise.race([Promise.all(loading), new Promise((r) => setTimeout(r, FONT_WAIT_MS))]);
 }
 
-/** Puts a theme record (or null: iWeb's own look) on the page. */
-async function applyRecord(record) {
+/**
+ * Puts a theme record (or null: iWeb's own look) on the page.
+ *
+ * Switching themes prepares everything first, then swaps it in at once (no half-themed frame).
+ * At start-up (`placed` given) there's nothing to swap from and the veil is up, so the look goes
+ * in straight away, `placed` lets React draw with it, and the fonts and pictures load meanwhile.
+ */
+async function applyRecord(record, placed = null) {
   const seq = ++applySeq;
   const root = document.documentElement;
   if (!record) {
@@ -157,47 +172,83 @@ async function applyRecord(record) {
     return;
   }
 
-  // Everything is prepared first, then swapped in at once (no half-themed frame).
+  // Only the files in use get a URL, each once.
   const urls = {};
-  for (const [path, blob] of Object.entries(record.files || {})) urls[path] = URL.createObjectURL(blob);
+  const fileUrl = (path) => {
+    if (!urls[path] && record.files?.[path]) urls[path] = URL.createObjectURL(record.files[path]);
+    return urls[path];
+  };
   const linked = {};
   for (const [link, blob] of Object.entries(record.linked || {})) linked[link] = URL.createObjectURL(blob);
-  const fontUrl = (f) => (f.url ? linked[f.url] : urls[f.src]);
+  const fontUrl = (f) => (f.url ? linked[f.url] : fileUrl(f.src));
   const fonts = record.manifest.fonts
     .filter(fontUrl)
     .map((f) => new FontFace(f.family, `url("${fontUrl(f)}")`, { weight: f.weight, style: f.style }));
-  fonts.forEach((face) => document.fonts.add(face));
-  await loadFonts(fonts);
-  if (seq !== applySeq) {
-    // A newer theme was chosen meanwhile.
-    [...Object.values(urls), ...Object.values(linked)].forEach((u) => URL.revokeObjectURL(u));
-    fonts.forEach((face) => document.fonts.delete(face));
+  const fileUrls = (paths, wanted = () => true) => {
+    const out = {};
+    for (const [key, path] of Object.entries(paths || {})) if (wanted(key) && fileUrl(path)) out[key] = urls[path];
+    return out;
+  };
+  const isPane = (key) => key.startsWith('settings-');
+  const icons = fileUrls(record.tokens.icons, (key) => !isPane(key));
+  const skin = (record.css || '').replace(
+    /url\("iwtheme:([^"]+)"\)/g,
+    (_, path) => (fileUrl(path) ? `url("${urls[path]}")` : 'none'),
+  );
+
+  const ownUrls = () => [...Object.values(urls), ...Object.values(linked)];
+  const prepare = () => {
+    fonts.forEach((face) => document.fonts.add(face));
+    return Promise.all([loadFonts(fonts), preparePictures([...skinPictures(record.css).map(fileUrl), ...Object.values(icons)].filter(Boolean))]);
+  };
+  const putOnPage = () => {
+    current = { id: record.id, urls: ownUrls(), fonts };
+    root.dataset.theme = record.id;
+    styleEl('iweb-theme-tokens').textContent = tokenCss(record.id, record.tokens);
+    styleEl('iweb-theme-skin').textContent = skin;
+    themedIcons.set(icons);
+    themedNames.set(record.tokens.names || {});
+    themedGlass.set({ dark: record.tokens.glass || {}, light: record.tokens.glassLight || {}, off: record.tokens.glassEffect === 'off' });
+    themedOptions.set({ keyPrompts: Boolean(record.tokens.keyPrompts) });
+    setAppearanceLock(record.manifest.appearance === 'both' ? null : record.manifest.appearance);
+  };
+  // The rest: the icons of the Settings panes, and the sounds.
+  const addRest = () => {
+    if (seq !== applySeq) return; // another theme meanwhile
+    themedIcons.set({ ...icons, ...fileUrls(record.tokens.icons, isPane) });
+    themedSounds.set(fileUrls(record.tokens.sounds));
+    current.urls = ownUrls();
+    releasePictures();
+  };
+
+  if (placed) {
+    putOnPage();
+    setState({ applied: record.id });
+    placed();
+    await prepare();
+    afterReveal(addRest);
     return;
   }
 
+  await prepare();
+  if (seq !== applySeq) {
+    // A newer theme was chosen meanwhile.
+    ownUrls().forEach((u) => URL.revokeObjectURL(u));
+    forgetPictures(ownUrls());
+    fonts.forEach((face) => document.fonts.delete(face));
+    return;
+  }
   teardown();
-  current = { id: record.id, urls: [...Object.values(urls), ...Object.values(linked)], fonts };
-  root.dataset.theme = record.id;
-  styleEl('iweb-theme-tokens').textContent = tokenCss(record.id, record.tokens);
-  styleEl('iweb-theme-skin').textContent = (record.css || '').replace(
-    /url\("iwtheme:([^"]+)"\)/g,
-    (_, path) => (urls[path] ? `url("${urls[path]}")` : 'none'),
-  );
-  const icons = {};
-  for (const [key, path] of Object.entries(record.tokens.icons || {})) if (urls[path]) icons[key] = urls[path];
-  themedIcons.set(icons);
-  themedNames.set(record.tokens.names || {});
-  themedGlass.set({ dark: record.tokens.glass || {}, light: record.tokens.glassLight || {}, off: record.tokens.glassEffect === 'off' });
-  const sounds = {};
-  for (const [event, path] of Object.entries(record.tokens.sounds || {})) if (urls[path]) sounds[event] = urls[path];
-  themedSounds.set(sounds);
-  themedOptions.set({ keyPrompts: Boolean(record.tokens.keyPrompts) });
-  setAppearanceLock(record.manifest.appearance === 'both' ? null : record.manifest.appearance);
+  putOnPage();
+  addRest();
   setState({ applied: record.id });
 }
 
-/** Applies the theme the setting names; falls back to iWeb's own if it isn't installed. */
-async function applyActive() {
+/**
+ * Applies the theme the setting names; falls back to iWeb's own if it isn't installed.
+ * `placed`: at start-up, see applyRecord; gives the callback while React is still waiting.
+ */
+async function applyActive(placed = () => null) {
   const id = activeThemePref.get();
   if (id === BUILT_IN_THEME) {
     await applyRecord(null);
@@ -216,7 +267,7 @@ async function applyActive() {
     return;
   }
   setState({ missing: null });
-  await applyRecord(record);
+  await applyRecord(record, placed());
   if (missingLinkedFonts(record)) retryLinkedFonts(record);
 }
 
@@ -236,28 +287,46 @@ async function retryLinkedFonts(record) {
 }
 
 let started = false;
-/** At start: the theme before the desktop is revealed, then follows the setting. */
+/**
+ * At start: the theme before anything is drawn, then follows the setting. Returns null with
+ * iWeb's own look, or a promise for when React can draw: once the theme is in place, or after
+ * FIRST_WAIT_MS if its record hasn't come (it's then put in when it does). It never rejects.
+ */
 export function startTheme() {
-  if (started) return;
+  if (started) return null;
   started = true;
+  const themed = activeThemePref.get() !== BUILT_IN_THEME;
   document.documentElement.dataset.theme = activeThemePref.get();
   // A theme's fonts and files take a moment to load: the veil may wait a little longer.
-  if (activeThemePref.get() !== BUILT_IN_THEME) extendBootCap(FONT_WAIT_MS + 300);
-  applyActive()
+  if (themed) extendBootCap(FONT_WAIT_MS + 300);
+  let waiting = themed;
+  let draw = null;
+  const first = themed ? new Promise((resolve) => {
+    draw = () => {
+      waiting = false;
+      resolve();
+    };
+    setTimeout(draw, FIRST_WAIT_MS);
+  }) : null;
+  applyActive(() => (waiting ? draw : null))
     .catch((err) => console.warn('[theme] Could not apply the theme:', err))
     .finally(() => {
+      draw?.(); // not installed, or unreadable: iWeb's own look
       markBootReady('theme');
       setState({ ready: true });
     });
-  refreshList();
   activeThemePref.subscribe(() => {
     applyActive().catch((err) => console.warn('[theme] Could not apply the theme:', err));
   });
   activeThemePref.load?.();
+  afterReveal(() => {
+    if (!listed) refreshList();
+  });
   // Another tab installed or removed a theme.
   window.addEventListener('storage', (e) => {
-    if (e.key === 'iweb:themesChanged') refreshList().then(() => applyActive());
+    if (e.key === 'iweb:themesChanged') (listed ? refreshList() : Promise.resolve()).then(() => applyActive());
   });
+  return first;
 }
 
 function announceChange() {
